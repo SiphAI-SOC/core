@@ -1,0 +1,76 @@
+[project]
+name = "ai-soc-project"
+version = "0.1.0"
+description = "AI-Managed SOC Triage Alert System"
+requires-python = ">=3.11"
+dependencies = [
+    # Core
+    "pydantic>=2.0",
+    "pydantic-settings>=2.0",
+    "python-dotenv>=1.0",
+
+    # Elasticsearch
+    "elasticsearch>=8.0,<9.0",
+
+    # FastAPI
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+
+    # Telegram (Phase 1)
+    "python-telegram-bot>=21.0",
+
+    # Redis (Phase 2)
+    "redis>=5.0",
+    "aiocache>=0.12",
+
+    # External APIs (Phase 2)
+    "vt-py>=0.18",
+    "aiolimiter>=1.1",
+
+    # MCP (Phase 3)
+    "mcp>=1.0",
+
+    # LangChain (Phase 4)
+    "langchain>=0.3",
+    "langchain-openai>=0.2",
+    "langchain-core>=0.3",
+
+    # Utilities
+    "structlog>=24.0",
+    "tenacity>=8.2",
+    "httpx>=0.25",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "pytest-cov>=5.0",
+    "ruff>=0.4",
+    "mypy>=1.10",
+    "pre-commit>=3.7",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+dev-dependencies = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "pytest-cov>=5.0",
+    "ruff>=0.4",
+    "mypy>=1.10",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
