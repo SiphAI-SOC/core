@@ -1,8 +1,6 @@
 from abc import ABC, abstractmethod
 from typing import Any
 
-from elasticsearch.exceptions import NotFoundError
-
 from src.integrations.elasticsearch.service import ElasticsearchService
 
 # Elastic'te alert'lerin tutulduğu index deseni (Kibana Security alert index'i)
@@ -105,9 +103,17 @@ class ElasticsearchAlertProvider(AlertProvider):
         return {"alerts": alerts, "total": total, "page": page, "page_size": page_size}
 
     async def get_alert_by_id(self, alert_id: str) -> dict[str, Any] | None:
-        try:
-            doc = await self.es.client.get(index=ALERTS_INDEX, id=alert_id)
-        except NotFoundError:
+        # index="alerts-*" wildcard olduğu için client.get() kullanılamıyor
+        # (get API wildcard desteklemiyor), bu yüzden ids query ile search() kullanılıyor
+        response = await self.es.client.search(
+            index=ALERTS_INDEX,
+            query={"ids": {"values": [alert_id]}},
+            size=1,
+        )
+
+        hits = response["hits"]["hits"]
+        if not hits:
             return None
 
-        return {"_id": doc["_id"], **doc["_source"]}
+        hit = hits[0]
+        return {"_id": hit["_id"], **hit["_source"]}
