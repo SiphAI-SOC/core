@@ -1,32 +1,47 @@
-# TODO: elasticsearch.AsyncElasticsearch import et
-# TODO: elasticsearch.exceptions import et
-# TODO: structlog import et
-# TODO: Settings'i import et
-
+from elasticsearch import AsyncElasticsearch
+from elasticsearch.exceptions import ConnectionError, AuthenticationException
+import structlog
+from src.core.config.settings import Settings
 
 class ElasticsearchService:
     def __init__(self, settings):
-        # TODO: settings'i kaydet
-        # TODO: client'ı None olarak başlat
-        pass
+        self.settings = settings 
+        self.client: AsyncElasticsearch | None = None
 
     async def connect(self) -> None:
-        # TODO: AsyncElasticsearch client oluştur
-        # TODO: hosts, basic_auth, ca_certs, verify_certs parametrelerini ver
-        # TODO: await client.info() ile bağlantıyı test et
-        # TODO: Başarılıysa log yaz, başarısızsa hata fırlat
-        pass
+    self.client = AsyncElasticsearch(
+        hosts=[self.settings.elasticsearch_host],
+        basic_auth=(self.settings.elasticsearch_username, self.settings.elasticsearch_password),
+        ca_certs=self.settings.elasticsearch_ca_certs or None,
+        verify_certs=self.settings.elasticsearch_ca_certs is not None
+    )
+    
+        try:
+            info = await self.client.info()
+            structlog.get_logger().info("Elasticsearch connected", version=info["version"]["number"])
+        except Exception as e:
+            structlog.get_logger().error("Elasticsearch connection failed", error=str(e))
+            raise
 
     async def close(self) -> None:
-        # TODO: client varsa kapat
-        pass
+        if self.client:
+            await self.client.close()
+            structlog.get_logger().info("Elasticsearch connection closed")
+            self.client = None
 
     async def health_check(self) -> dict:
-        # TODO: client yoksa {"status": "disconnected"} döndür
-        # TODO: await client.cluster.health() çağır
-        # TODO: status, number_of_nodes, active_shards döndür
-        # TODO: Hata alırsan error dict döndür
-        pass
+        if not self.client:
+            return {"status": "disconnected"}
+        
+        try:
+            health = await self.client.cluster.health()
+            return {
+                "status": health["status"],
+                "number_of_nodes": health["number_of_nodes"],
+                "active_shards": health["active_shards"]
+            }
+        except Exception as e:
+            return {"status": "error", "error": str(e)}
 
     async def search_alerts(
         self,
