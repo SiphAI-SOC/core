@@ -1,0 +1,113 @@
+from abc import ABC, abstractmethod
+from typing import Any
+
+from elasticsearch.exceptions import NotFoundError
+
+from src.integrations.elasticsearch.service import ElasticsearchService
+
+# Elastic'te alert'lerin tutulduğu index deseni (Kibana Security alert index'i)
+ALERTS_INDEX = "alerts-*"
+
+
+class AlertProvider(ABC):
+    """Alert sorgulama sözleşmesi. Farklı kaynaklar (Elastic, mock, vb.) bunu implemente eder."""
+
+    @abstractmethod
+    async def search_alerts(
+        self,
+        kql_query: str | None = None,
+        severity: str | None = None,
+        status: str | None = None,
+        time_range_start: str | None = None,
+        time_range_end: str | None = None,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> dict[str, Any]:
+        """Filtrelere göre alert listesi + toplam sayı + sayfa bilgisi döner."""
+        ...
+
+    @abstractmethod
+    async def get_alert_by_id(self, alert_id: str) -> dict[str, Any] | None:
+        """Tek bir alert document'ını id ile getirir, yoksa None döner."""
+        ...
+
+
+class ElasticsearchAlertProvider(AlertProvider):
+    """AlertProvider'ın Elasticsearch implementasyonu. Bağlı bir ElasticsearchService kullanır."""
+
+    def __init__(self, es_service: ElasticsearchService):
+        self.es = es_service
+
+    def _build_query(
+        self,
+        kql_query: str | None,
+        severity: str | None,
+        status: str | None,
+        time_range_start: str | None,
+        time_range_end: str | None,
+    ) -> dict[str, Any]:
+        """Filtrelerden Elasticsearch bool query'si kurar."""
+        filters: list[dict[str, Any]] = []
+
+        # zaman aralığı varsa @timestamp üzerinden range filtresi ekle
+        if time_range_start or time_range_end:
+            time_range: dict[str, Any] = {}
+            if time_range_start:
+                time_range["gte"] = time_range_start
+            if time_range_end:
+                time_range["lte"] = time_range_end
+            filters.append({"range": {"@timestamp": time_range}})
+
+        # severity/status verildiyse exact-match term filtresi ekle
+        if severity:
+            filters.append({"term": {"event.severity": severity}})
+        if status:
+            filters.append({"term": {"alert.status": status}})
+
+        # hiç filtre yoksa tüm dokümanları kapsayan match_all kullan
+        query: dict[str, Any] = {"bool": {"filter": filters}} if filters else {"match_all": {}}
+
+        # serbest metin KQL varsa query_string ile must clause olarak ekle
+        if kql_query:
+            query = {
+                "bool": {
+                    "filter": filters,
+                    "must": [{"query_string": {"query": kql_query}}],
+                }
+            }
+
+        return query
+
+    async def search_alerts(
+        self,
+        kql_query: str | None = None,
+        severity: str | None = None,
+        status: str | None = None,
+        time_range_start: str | None = None,
+        time_range_end: str | None = None,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> dict[str, Any]:
+        query = self._build_query(kql_query, severity, status, time_range_start, time_range_end)
+
+        response = await self.es.client.search(
+            index=ALERTS_INDEX,
+            query=query,
+            sort=[{"@timestamp": {"order": "desc"}}],
+            from_=(page - 1) * page_size,
+            size=page_size,
+        )
+
+        # her hit'in _id'sini _source ile birleştirip düz bir alert dict'ine çevir
+        alerts = [{"_id": hit["_id"], **hit["_source"]} for hit in response["hits"]["hits"]]
+        total = response["hits"]["total"]["value"]
+
+        return {"alerts": alerts, "total": total, "page": page, "page_size": page_size}
+
+    async def get_alert_by_id(self, alert_id: str) -> dict[str, Any] | None:
+        try:
+            doc = await self.es.client.get(index=ALERTS_INDEX, id=alert_id)
+        except NotFoundError:
+            return None
+
+        return {"_id": doc["_id"], **doc["_source"]}
