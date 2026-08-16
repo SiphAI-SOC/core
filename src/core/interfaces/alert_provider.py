@@ -3,8 +3,9 @@ from typing import Any
 
 from src.integrations.elasticsearch.service import ElasticsearchService
 
-# Elastic'te alert'lerin tutulduğu index deseni (Kibana Security alert index'i)
-ALERTS_INDEX = "alerts-*"
+# Kibana'nın rule tipi bağımsız (security, observability threshold, vb.) tüm
+# alert'leri yazdığı sistem index deseni. Başındaki nokta önemli, "alerts-*" değil.
+ALERTS_INDEX = ".alerts-*"
 
 
 class AlertProvider(ABC):
