@@ -1,21 +1,13 @@
-from fastapi import APIRouter
-from datetime import datetime
+# TODO: fastapi.APIRouter import et
+# TODO: datetime.datetime import et
+
 
 router = APIRouter()
 
 
 @router.get("/")
 async def health_check():
-    # TODO: Phase 1 - Add actual health checks
-    # - Elasticsearch health
-    # - Redis health (Phase 2)
-    # - External API connectivity (Phase 2)
-    return {
-        "status": "ok",
-        "service": "ai-soc-triage",
-        "timestamp": datetime.utcnow().isoformat(),
-        "services": {
-            "elasticsearch": "pending",
-            "redis": "pending",
-        },
-    }
+    # TODO: es_service'i al
+    # TODO: es_service.health_check() çağır
+    # TODO: {"status": "ok", "service": "ai-soc-triage", "timestamp": ..., "services": {...}} döndür
+    pass

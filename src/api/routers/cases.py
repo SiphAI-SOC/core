@@ -1,76 +1,51 @@
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
-from src.integrations.elasticsearch.service import ElasticsearchService
+# TODO: fastapi.APIRouter, HTTPException import et
+# TODO: pydantic.BaseModel import et
+
 
 router = APIRouter()
 
 
-class CaseCreateRequest(BaseModel):
-    title: str
-    description: str
-    severity: str
-    alert_ids: list[str]
-    status: str = "open"
+# TODO: CaseCreateRequest modeli (title, description, severity, alert_ids[], status)
+# TODO: CaseNoteRequest modeli (author, content)
+# TODO: AddAlertsToCaseRequest modeli (alert_ids[])
 
 
-class CaseNoteRequest(BaseModel):
-    author: str
-    content: str
-
-
-class AddAlertsToCaseRequest(BaseModel):
-    alert_ids: list[str]
-
-
-def get_es_service() -> ElasticsearchService:
-    from src.api.main import app
-    return app.state.es_service
+def get_es_service():
+    # TODO: app.state.es_service'i döndür
+    pass
 
 
 @router.post("/")
 async def create_case(body: CaseCreateRequest):
-    es = get_es_service()
-    case_id = await es.create_case(
-        title=body.title,
-        description=body.description,
-        severity=body.severity,
-        alert_ids=body.alert_ids,
-        status=body.status,
-    )
-    if not case_id:
-        raise HTTPException(status_code=500, detail="Failed to create case")
-    return {"status": "ok", "case_id": case_id}
+    # TODO: es_service'i al
+    # TODO: es_service.create_case() çağır
+    # TODO: Başarısızsa HTTPException(500)
+    # TODO: {"status": "ok", "case_id": ...} döndür
+    pass
 
 
 @router.get("/{case_id}")
 async def get_case(case_id: str):
-    es = get_es_service()
-    case = await es.get_case(case_id)
-    if not case:
-        raise HTTPException(status_code=404, detail="Case not found")
-    return case
+    # TODO: es_service'i al
+    # TODO: es_service.get_case() çağır
+    # TODO: Bulunamadıysa HTTPException(404)
+    # TODO: Case'i döndür
+    pass
 
 
 @router.post("/{case_id}/notes")
 async def add_case_note(case_id: str, body: CaseNoteRequest):
-    es = get_es_service()
-    success = await es.add_case_note(
-        case_id=case_id,
-        author=body.author,
-        content=body.content,
-    )
-    if not success:
-        raise HTTPException(status_code=500, detail="Failed to add note")
-    return {"status": "ok", "case_id": case_id}
+    # TODO: es_service'i al
+    # TODO: es_service.add_case_note() çağır
+    # TODO: Başarısızsa HTTPException(500)
+    # TODO: {"status": "ok", "case_id": ...} döndür
+    pass
 
 
 @router.post("/{case_id}/alerts")
 async def add_alerts_to_case(case_id: str, body: AddAlertsToCaseRequest):
-    es = get_es_service()
-    success = await es.add_alerts_to_case(
-        alert_ids=body.alert_ids,
-        case_id=case_id,
-    )
-    if not success:
-        raise HTTPException(status_code=500, detail="Failed to add alerts to case")
-    return {"status": "ok", "case_id": case_id, "alert_count": len(body.alert_ids)}
+    # TODO: es_service'i al
+    # TODO: es_service.add_alerts_to_case() çağır
+    # TODO: Başarısızsa HTTPException(500)
+    # TODO: {"status": "ok", "case_id": ..., "alert_count": ...} döndür
+    pass

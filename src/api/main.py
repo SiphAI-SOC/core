@@ -1,63 +1,29 @@
-from contextlib import asynccontextmanager
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-import structlog
-
-from src.core.config.settings import get_settings
-from src.integrations.elasticsearch.service import ElasticsearchService
-from src.integrations.external.enrichment import EnrichmentService
-
-logger = structlog.get_logger()
+# TODO: contextlib.asynccontextmanager import et
+# TODO: fastapi.FastAPI, CORSMiddleware import et
+# TODO: structlog import et
+# TODO: Settings'i import et
+# TODO: ElasticsearchService'i import et
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    settings = get_settings()
-    app.state.settings = settings
-
-    es_service = ElasticsearchService(settings)
-    await es_service.connect()
-    app.state.es_service = es_service
-
-    enrichment_service = EnrichmentService(settings)
-    await enrichment_service.connect()
-    app.state.enrichment_service = enrichment_service
-
-    logger.info("AI-SOC Triage started")
-
-    yield
-
-    await es_service.close()
-    await enrichment_service.close()
-    logger.info("AI-SOC Triage stopped")
+    # TODO: Settings'i al, app.state.settings'e kaydet
+    # TODO: ElasticsearchService oluştur, connect() çağır
+    # TODO: app.state.es_service'e kaydet
+    # TODO: Log yaz: "AI-SOC Triage started"
+    # TODO: yield
+    # TODO: es_service.close() çağır
+    # TODO: Log yaz: "AI-SOC Triage stopped"
+    pass
 
 
 def create_app() -> FastAPI:
-    settings = get_settings()
-
-    app = FastAPI(
-        title=settings.app_name,
-        description="AI-Managed SOC Triage Alert System",
-        version="0.1.0",
-        lifespan=lifespan,
-    )
-
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
-
-    from src.api.routers import alerts, cases, enrichment, health
-
-    app.include_router(alerts.router, prefix="/alerts", tags=["alerts"])
-    app.include_router(cases.router, prefix="/cases", tags=["cases"])
-    app.include_router(enrichment.router, prefix="/enrichment", tags=["enrichment"])
-    app.include_router(health.router, prefix="/health", tags=["health"])
-
-    return app
+    # TODO: Settings'i al
+    # TODO: FastAPI instance oluştur (title, description, version, lifespan)
+    # TODO: CORS middleware ekle
+    # TODO: Router'ları include et (alerts, cases, enrichment, health)
+    # TODO: app'i döndür
+    pass
 
 
 app = create_app()
