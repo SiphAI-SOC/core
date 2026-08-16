@@ -1,0 +1,29 @@
+from typing import Protocol
+from src.core.models.schemas import (
+    Alert,
+    AlertFilters,
+    AlertListResponse,
+    Case,
+    CaseCreate,
+    CaseNote,
+    EnrichmentRequest,
+    EnrichmentResponse,
+)
+
+
+class AlertProvider(Protocol):
+    async def list_alerts(self, filters: AlertFilters) -> AlertListResponse: ...
+    async def get_alert_details(self, alert_id: str) -> Alert: ...
+    async def update_status(self, alert_id: str, status: str, comment: str | None = None) -> bool: ...
+
+
+class EnrichmentProvider(Protocol):
+    async def enrich(self, request: EnrichmentRequest) -> EnrichmentResponse: ...
+    async def batch_enrich(self, requests: list[EnrichmentRequest]) -> list[EnrichmentResponse]: ...
+
+
+class CaseProvider(Protocol):
+    async def create_case(self, case: CaseCreate) -> Case: ...
+    async def get_case(self, case_id: str) -> Case: ...
+    async def add_note(self, note: CaseNote) -> bool: ...
+    async def list_cases(self, status: str | None = None) -> list[Case]: ...
