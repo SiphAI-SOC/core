@@ -1,60 +1,60 @@
-# TODO: elasticsearch.AsyncElasticsearch import et
-# TODO: elasticsearch.exceptions import et
-# TODO: structlog import et
-# TODO: Settings'i import et
-
+from elasticsearch import AsyncElasticsearch
+from elasticsearch.exceptions import ConnectionError, AuthenticationException
+import structlog
+from src.core.config.settings import Settings
 
 class ElasticsearchService:
     def __init__(self, settings):
-        # TODO: settings'i kaydet
-        # TODO: client'ı None olarak başlat
-        pass
+        self.settings = settings 
+        self.client: AsyncElasticsearch | None = None
 
     async def connect(self) -> None:
-        # TODO: AsyncElasticsearch client oluştur
-        # TODO: hosts, basic_auth, ca_certs, verify_certs parametrelerini ver
-        # TODO: await client.info() ile bağlantıyı test et
-        # TODO: Başarılıysa log yaz, başarısızsa hata fırlat
-        pass
+        # api_key verilmişse onu kullan, yoksa basic_auth'a düş
+        auth_kwargs = (
+            {"api_key": self.settings.elasticsearch_api_key}
+            if self.settings.elasticsearch_api_key
+            else {"basic_auth": (self.settings.elasticsearch_username, self.settings.elasticsearch_password)}
+        )
+
+        # boş string de .env'den "verilmiş" gibi gelebilir, None'a normalize et
+        ca_certs = self.settings.elasticsearch_ca_certs or None
+
+        self.client = AsyncElasticsearch(
+            hosts=[self.settings.elasticsearch_host],
+            ca_certs=ca_certs,
+            verify_certs=ca_certs is not None,
+            **auth_kwargs,
+        )
+
+        try:
+            info = await self.client.info()
+            structlog.get_logger().info("Elasticsearch connected", version=info["version"]["number"])
+        except Exception as e:
+            structlog.get_logger().error("Elasticsearch connection failed", error=str(e))
+            raise
 
     async def close(self) -> None:
-        # TODO: client varsa kapat
-        pass
+        if self.client:
+            await self.client.close()
+            structlog.get_logger().info("Elasticsearch connection closed")
+            self.client = None
 
     async def health_check(self) -> dict:
-        # TODO: client yoksa {"status": "disconnected"} döndür
-        # TODO: await client.cluster.health() çağır
-        # TODO: status, number_of_nodes, active_shards döndür
-        # TODO: Hata alırsan error dict döndür
-        pass
+        if not self.client:
+            return {"status": "disconnected"}
+        
+        try:
+            health = await self.client.cluster.health()
+            return {
+                "status": health["status"],
+                "number_of_nodes": health["number_of_nodes"],
+                "active_shards": health["active_shards"]
+            }
+        except Exception as e:
+            return {"status": "error", "error": str(e)}
 
-    async def search_alerts(
-        self,
-        kql_query: str | None = None,
-        severity: str | None = None,
-        status: str | None = None,
-        time_range_start: str | None = None,
-        time_range_end: str | None = None,
-        page: int = 1,
-        page_size: int = 50,
-    ) -> dict:
-        # TODO: must_filters listesi oluştur
-        # TODO: time_range varsa range filter ekle (@timestamp)
-        # TODO: severity varsa term filter ekle (event.severity)
-        # TODO: status varsa term filter ekle (alert.status)
-        # TODO: must_filters boşsa match_all, doluysa bool query kullan
-        # TODO: kql_query varsa query_string ile should clause ekle
-        # TODO: await client.search() çağır (index="alerts-*", sort @timestamp desc)
-        # TODO: hits ve total değerlerini çıkar
-        # TODO: Her hit için _source + _id birleştir
-        # TODO: {"alerts": [...], "total": ..., "page": ..., "page_size": ...} döndür
-        pass
-
-    async def get_alert_by_id(self, alert_id: str) -> dict | None:
-        # TODO: await client.get(index="alerts-*", id=alert_id)
-        # TODO: _source + _id birleştir, döndür
-        # TODO: Hata alırsan None döndür
-        pass
+    # search_alerts() ve get_alert_by_id(): src/core/interfaces/alert_provider.py
+    # içindeki ElasticsearchAlertProvider'da implemente edildi.
 
     async def get_alert_fields(self, alert_id: str) -> dict | None:
         # TODO: get_alert_by_id() ile alert'i al
