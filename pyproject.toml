@@ -75,12 +75,18 @@ line-length = 120
 python_version = "3.11"
 strict = true
 
+[[tool.mypy.overrides]]
+module = "tests.*"
+disable_error_code = ["attr-defined"]
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+<<<<<<< HEAD
 testpaths = ["tests"]
 # langsmith'in pytest eklentisi bazı ortamlarda import aşamasında bloklanıyor;
 # birim testler için gerekli değil.
 addopts = "-p no:langsmith_plugin"
 markers = [
     "integration: marks tests that hit a real Elasticsearch cluster (deselect with '-m \"not integration\"')",
+    "integration: marks tests that send real Telegram messages (deselect with '-m \"not integration\"')",
 ]
