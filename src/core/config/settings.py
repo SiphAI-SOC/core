@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     elasticsearch_username: str = "elastic"
     elasticsearch_password: str = "changeme"
     elasticsearch_ca_certs: str | None = None
+    # Verilirse basic_auth yerine API key ile bağlanılır
+    elasticsearch_api_key: str | None = None
 
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""

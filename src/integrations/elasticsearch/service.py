@@ -16,6 +16,23 @@ class ElasticsearchService:
         verify_certs=self.settings.elasticsearch_ca_certs is not None
     )
     
+        # api_key verilmişse onu kullan, yoksa basic_auth'a düş
+        auth_kwargs = (
+            {"api_key": self.settings.elasticsearch_api_key}
+            if self.settings.elasticsearch_api_key
+            else {"basic_auth": (self.settings.elasticsearch_username, self.settings.elasticsearch_password)}
+        )
+
+        # boş string de .env'den "verilmiş" gibi gelebilir, None'a normalize et
+        ca_certs = self.settings.elasticsearch_ca_certs or None
+
+        self.client = AsyncElasticsearch(
+            hosts=[self.settings.elasticsearch_host],
+            ca_certs=ca_certs,
+            verify_certs=ca_certs is not None,
+            **auth_kwargs,
+        )
+
         try:
             info = await self.client.info()
             structlog.get_logger().info("Elasticsearch connected", version=info["version"]["number"])
@@ -43,33 +60,8 @@ class ElasticsearchService:
         except Exception as e:
             return {"status": "error", "error": str(e)}
 
-    async def search_alerts(
-        self,
-        kql_query: str | None = None,
-        severity: str | None = None,
-        status: str | None = None,
-        time_range_start: str | None = None,
-        time_range_end: str | None = None,
-        page: int = 1,
-        page_size: int = 50,
-    ) -> dict:
-        # TODO: must_filters listesi oluştur
-        # TODO: time_range varsa range filter ekle (@timestamp)
-        # TODO: severity varsa term filter ekle (event.severity)
-        # TODO: status varsa term filter ekle (alert.status)
-        # TODO: must_filters boşsa match_all, doluysa bool query kullan
-        # TODO: kql_query varsa query_string ile should clause ekle
-        # TODO: await client.search() çağır (index="alerts-*", sort @timestamp desc)
-        # TODO: hits ve total değerlerini çıkar
-        # TODO: Her hit için _source + _id birleştir
-        # TODO: {"alerts": [...], "total": ..., "page": ..., "page_size": ...} döndür
-        pass
-
-    async def get_alert_by_id(self, alert_id: str) -> dict | None:
-        # TODO: await client.get(index="alerts-*", id=alert_id)
-        # TODO: _source + _id birleştir, döndür
-        # TODO: Hata alırsan None döndür
-        pass
+    # search_alerts() ve get_alert_by_id(): src/core/interfaces/alert_provider.py
+    # içindeki ElasticsearchAlertProvider'da implemente edildi.
 
     async def get_alert_fields(self, alert_id: str) -> dict | None:
         # TODO: get_alert_by_id() ile alert'i al
