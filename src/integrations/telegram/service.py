@@ -25,12 +25,20 @@ class TelegramService:
         self.logger.info("Telegram bot initialized", chat_id=self.chat_id)
 
     async def send_alert(self, alert: dict[str, Any]) -> bool:
-        message = self._format_alert_message(alert)
-        return await self._send_message(message)
+        message = self._truncate_message(self._format_alert_message(alert))
+        try:
+            return await self._send_message(message)
+        except TelegramError as e:
+            self.logger.error("Telegram alert failed", error=str(e))
+            return False
 
     async def send_case_notification(self, case: dict[str, Any]) -> bool:
-        message = self._format_case_message(case)
-        return await self._send_message(message)
+        message = self._truncate_message(self._format_case_message(case))
+        try:
+            return await self._send_message(message)
+        except TelegramError as e:
+            self.logger.error("Telegram case notification failed", error=str(e))
+            return False
 
     @retry(
         stop=stop_after_attempt(3),
@@ -39,19 +47,17 @@ class TelegramService:
         reraise=True,
     )
     async def _send_message(self, message: str) -> bool:
-        if len(message) > self.MAX_MESSAGE_LENGTH:
-            message = message[: self.MAX_MESSAGE_LENGTH - 3] + "..."
+        await self.bot.send_message(
+            chat_id=self.chat_id,
+            text=message,
+        )
+        self.logger.info("Telegram message sent successfully")
+        return True
 
-        try:
-            await self.bot.send_message(
-                chat_id=self.chat_id,
-                text=message,
-            )
-            self.logger.info("Telegram message sent successfully")
-            return True
-        except TelegramError as e:
-            self.logger.error("Telegram message failed", error=str(e))
-            raise
+    def _truncate_message(self, message: str) -> str:
+        if len(message) > self.MAX_MESSAGE_LENGTH:
+            return message[: self.MAX_MESSAGE_LENGTH - 3] + "..."
+        return message
 
     def _format_alert_message(self, alert: dict[str, Any]) -> str:
         severity = alert.get("severity", "unknown")
