@@ -1,41 +1,38 @@
-# Pull Request
+# PR: [Başlık]
 
-## 📌 Description
-<!-- Briefly describe what this PR does and why it's needed -->
+## 🔗 İlgili Issue'lar
+- Closes #XX: [Issue başlığı]
 
-## 🔗 Related Issue
-<!-- Link to the issue this PR addresses (e.g., Closes #123, Fixes #456) -->
-Closes #
+## 📋 Özet
+[1-2 cümle ile ne yapıldı]
 
-## 🛠️ Type of Change
-<!-- Please delete options that are not relevant -->
-- [ ] 🐛 Bug fix (non-breaking change which fixes an issue)
-- [ ] ✨ New feature (non-breaking change which adds functionality)
-- [ ] 💥 Breaking change (fix or feature that would cause existing functionality to not work as expected)
-- [ ] 📚 Documentation update
-- [ ] 🧹 Code refactor/cleanup
-- [ ] ⚡ Performance improvement
-- [ ] ✅ Test addition/update
+## ✅ Tamamlanan Görevler
+- [ ] Görev 1
+- [ ] Görev 2
 
-## 🔍 How Has This Been Tested?
-<!-- Describe the tests you ran to verify your changes -->
-- [ ] Unit tests
-- [ ] Integration tests
-- [ ] Manual testing
+## 🏗️ Mimari
+[Mimari açıklama, varsa diagram]
 
-## 📋 Checklist
-<!-- Ensure your PR meets these requirements -->
-- [ ] My code follows the project's coding style guidelines
-- [ ] I have performed a self-review of my own code
-- [ ] I have commented my code, particularly in hard-to-understand areas
-- [ ] I have made corresponding changes to the documentation (if needed)
-- [ ] My changes generate no new warnings or errors
-- [ ] I have added tests that prove my fix is effective or that my feature works
-- [ ] New and existing unit tests pass locally with my changes
-- [ ] Any dependent changes have been merged and published in downstream modules
+## 📁 Değişen Dosyalar
+| Dosya | Değişiklik |
+|-------|------------|
+| `path/to/file.py` | Açıklama |
 
-## 📸 Screenshots / Screen Recordings (if applicable)
-<!-- Add visual proof of your changes for UI/frontend updates -->
+## 🔍 Test Durumu
+```bash
+# Komut
+uv run pytest tests/
 
-## 📝 Additional Notes
-<!-- Any other information that reviewers should know -->
+# Sonuç:
+# ...
+⚠️ Dikkat Edilecek Noktalar
+- Dikkat edilmesi gereken madde 1
+- Dikkat edilmesi gereken madde 2
+📌 Sıradaki Görevler
+Görev	Kim
+Görev	@kullanici
+👀 Review Checklist
+- Kod mantığı anlaşıldı
+- Testler başarılı
+- Migration/geri alma planı düşünüldü
+- Sıradaki görevler net mi?
