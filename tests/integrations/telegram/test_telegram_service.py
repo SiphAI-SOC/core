@@ -83,12 +83,10 @@ class TestSendAlert:
             assert call_kwargs["chat_id"] == service.chat_id
 
     @pytest.mark.asyncio
-    async def test_failure_raises(self, service: TelegramService) -> None:
-        with (
-            patch.object(service.bot, "send_message", new_callable=AsyncMock, side_effect=TelegramError("forbidden")),
-            pytest.raises(TelegramError),
-        ):
-            await service.send_alert(_sample_alert())
+    async def test_failure_returns_false(self, service: TelegramService) -> None:
+        with patch.object(service.bot, "send_message", new_callable=AsyncMock, side_effect=TelegramError("forbidden")):
+            result = await service.send_alert(_sample_alert())
+            assert result is False
 
     @pytest.mark.asyncio
     async def test_send_alert_message_contains_key_fields(self, service: TelegramService) -> None:
@@ -115,12 +113,10 @@ class TestSendCaseNotification:
             service.bot.send_message.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_failure_raises(self, service: TelegramService) -> None:
-        with (
-            patch.object(service.bot, "send_message", new_callable=AsyncMock, side_effect=TelegramError("forbidden")),
-            pytest.raises(TelegramError),
-        ):
-            await service.send_case_notification(_sample_case())
+    async def test_failure_returns_false(self, service: TelegramService) -> None:
+        with patch.object(service.bot, "send_message", new_callable=AsyncMock, side_effect=TelegramError("forbidden")):
+            result = await service.send_case_notification(_sample_case())
+            assert result is False
 
     @pytest.mark.asyncio
     async def test_send_case_message_contains_key_fields(self, service: TelegramService) -> None:
@@ -159,24 +155,23 @@ class TestSendMessageRetry:
         assert mock_send.call_count == 3
 
 
-# --- _send_message truncation ---
+# --- _truncate_message ---
 
 
-class TestSendMessageTruncation:
-    @pytest.mark.asyncio
-    async def test_truncates_long_message(self, service: TelegramService) -> None:
-        with patch.object(service.bot, "send_message", new_callable=AsyncMock):
-            await service._send_message("A" * 5000)
-            text: str = service.bot.send_message.call_args[1]["text"]
-            assert len(text) == 4096
-            assert text.endswith("...")
+class TestTruncateMessage:
+    def test_truncates_long_message(self, service: TelegramService) -> None:
+        result = service._truncate_message("A" * 5000)
+        assert len(result) == 4096
+        assert result.endswith("...")
 
-    @pytest.mark.asyncio
-    async def test_short_message_not_truncated(self, service: TelegramService) -> None:
-        with patch.object(service.bot, "send_message", new_callable=AsyncMock):
-            await service._send_message("hello")
-            text: str = service.bot.send_message.call_args[1]["text"]
-            assert text == "hello"
+    def test_short_message_not_truncated(self, service: TelegramService) -> None:
+        result = service._truncate_message("hello")
+        assert result == "hello"
+
+    def test_exact_length_not_truncated(self, service: TelegramService) -> None:
+        result = service._truncate_message("A" * 4096)
+        assert result == "A" * 4096
+        assert len(result) == 4096
 
 
 # --- _format_alert_message ---
@@ -300,5 +295,6 @@ class TestSendCaseNotificationIntegration:
 class TestSendMessageIntegration:
     @pytest.mark.asyncio
     async def test_send_long_message_real(self, real_service: TelegramService) -> None:
-        result = await real_service._send_message("A" * 5000)
+        message = real_service._truncate_message("A" * 5000)
+        result = await real_service._send_message(message)
         assert result is True
