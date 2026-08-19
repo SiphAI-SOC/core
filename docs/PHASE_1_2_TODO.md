@@ -3,34 +3,41 @@
 ## Phase 1: Alert → Telegram (1 Hafta)
 
 ### 1. Proje Kurulumu
-- [ ] `.env.example` → `.env` kopyala
-- [ ] `pyproject.toml` ile dependencies yükle (`pip install -e ".[dev]"`)
-- [ ] Docker compose up (redis container)
-- [ ] Elasticsearch bağlantı testi
+- [x] `.env.example` → `.env` kopyala
+- [x] `pyproject.toml` ile dependencies yükle (`uv sync`)
+- [x] Elasticsearch bağlantı testi
 
-### 2. Pydantic Models
-- [ ] `Alert` modeli (id, timestamp, severity, source_ip, dest_ip, rule_name, status, raw_event)
-- [ ] `AlertFilters` modeli (severity, status, time_range, source_ip, rule_name)
-- [ ] `AlertListResponse` modeli (alerts[], total, page, page_size)
-- [ ] `AlertStatusUpdate` modeli (status, comment)
+### 2. Pydantic Models (Alert)
+- [x] `Alert` modeli (id, timestamp, severity, source_ip, dest_ip, rule_name, status, raw_event)
+- [x] `AlertFilters` modeli (kql_query, severity, status, time_range, page, page_size)
+- [x] `AlertListResponse` modeli (alerts[], total, page, page_size)
+- [x] `AlertDetailResponse` modeli (Alert + enrichment, related_alerts)
+- [x] `AlertStatusUpdate` modeli (status, comment)
 - [ ] `AlertTagsUpdate` modeli (tags[])
+- [x] `AlertSeverity` enum (low, medium, high, critical, + alertSeverity.*)
+- [x] `AlertStatus` enum (new, in_progress, resolved, false_positive, escalated, open, acknowledged, closed)
 
 ### 3. Elasticsearch Service
-- [ ] `connect()` - AsyncElasticsearch client başlatma
-- [ ] `health_check()` - Cluster health, node count, status
-- [ ] `search_alerts()` - KQL query + filtreler (severity, status, time_range, pagination)
-- [ ] `get_alert_by_id()` - Tek alert document'ı getir
+- [x] `connect()` - AsyncElasticsearch client başlatma + api_key/basic_auth desteği
+- [x] `close()` - Client kapatma
+- [x] `health_check()` - Cluster health, node count, status
 - [ ] `get_alert_fields()` - Alert field'larını structured döndür
 - [ ] `update_alert_status()` - Alert status güncelle + comment
 - [ ] `add_alert_tags()` - Alert'e tag ekle (duplicate check)
 
-### 4. Telegram Service
+### 4. Alert Provider
+- [x] `AlertProvider` ABC (search_alerts, get_alert_by_id)
+- [x] `ElasticsearchAlertProvider` implementasyonu
+- [x] `search_alerts()` - KQL query + filtreler (severity, status, time_range, pagination)
+- [x] `get_alert_by_id()` - Tek alert document'ı getir (ids query ile)
+
+### 5. Telegram Service
 - [ ] Bot token ve chat_id ayarla
 - [ ] `send_alert()` - Alert'i formatla, Telegram'a gönder
 - [ ] `_format_alert_message()` - Severity emoji, rule, IP, host, message
 - [ ] Error handling (TelegramError catch, retry)
 
-### 5. FastAPI App
+### 6. FastAPI App
 - [ ] `create_app()` - FastAPI instance, lifespan, CORS
 - [ ] `GET /health/` - Elasticsearch health check
 - [ ] `GET /alerts/` - KQL ile alert listeleme (query params)
@@ -39,12 +46,11 @@
 - [ ] `PATCH /alerts/{id}/status` - Alert status güncelle
 - [ ] `POST /alerts/{id}/tags` - Alert'e tag ekle
 
-### 6. Entegrasyon Testi
-- [ ] Elastic'ten alert çek → Telegram'a gönder
+### 7. Entegrasyon Testi
+- [ ] Alert çek → Telegram'a gönder
 - [ ] `/alerts/` endpoint test
 - [ ] `/alerts/{id}` endpoint test
 - [ ] `/health/` endpoint test
-- [ ] Docker compose ile ayağa kaldır
 
 ---
 
@@ -55,6 +61,8 @@
 - [ ] `CaseCreateRequest` modeli (title, description, severity, alert_ids[], status)
 - [ ] `CaseNoteRequest` modeli (author, content)
 - [ ] `AddAlertsToCaseRequest` modeli (alert_ids[])
+- [ ] `CaseStatus` enum (open, investigating, closed, escalated)
+- [ ] `CaseResponse` modeli (Case + notes)
 
 ### 2. Elasticsearch Service - Case
 - [ ] `create_case()` - Case oluştur, alert'lere case_id bağla
@@ -89,8 +97,8 @@
 
 ### 8. Lifespan & Dependency Injection
 - [ ] FastAPI lifespan'a ElasticsearchService ekle
-- [ ] App state'e servisleri bağla (`app.state.es_service`)
-- [ ] Router'larda `get_es_service()` dependency
+- [ ] App state'e servisleri bağla (`app.state.es_service`, `app.state.alert_provider`)
+- [ ] Router'larda `get_es_service()` / `get_alert_provider()` dependency
 
 ### 9. Error Handling & Logging
 - [ ] Structlog konfigürasyonu
@@ -99,7 +107,6 @@
 
 ### 10. Test & Deployment
 - [ ] Tüm endpoint'leri test et
-- [ ] Docker compose ile ayağa kaldır
 - [ ] `.gitignore` güncelle
 - [ ] README yaz
 
@@ -118,6 +125,18 @@
 
 ---
 
+## Tamamlanan Görevler Özeti
+
+| Görev | Durum | Tarih |
+|-------|-------|-------|
+| Settings (config/settings.py) | ✅ | Phase 1 |
+| ES connect/close/health | ✅ | Phase 1 |
+| AlertProvider + ElasticsearchAlertProvider | ✅ | Phase 1 |
+| Alert Pydantic Models + ES field mapping | ✅ | Phase 1 |
+| Test scripts (query_alerts.py, test_alert_schema.py) | ✅ | Phase 1 |
+
+---
+
 ## Dosya Ağacı (Phase 1-2)
 
 ```
@@ -125,26 +144,48 @@ src/
 ├── core/
 │   ├── config/
 │   │   └── settings.py          ✅
-│   └── models/
-│       └── schemas.py           ⬜ Phase 1
+│   ├── models/
+│   │   └── schemas.py           ✅ (Alert kısımları tamam)
+│   └── interfaces/
+│       └── alert_provider.py    ✅
 ├── integrations/
 │   ├── elasticsearch/
-│   │   └── service.py           ⬜ Phase 1-2
+│   │   └── service.py           ✅ (connect/close/health)
 │   └── telegram/
-│       └── service.py           ⬜ Phase 1
+│       └── service.py           ⬜
 ├── api/
-│   ├── main.py                  ⬜ Phase 1
+│   ├── main.py                  ⬜
 │   └── routers/
-│       ├── alerts.py            ⬜ Phase 1
-│       ├── cases.py             ⬜ Phase 2
-│       ├── enrichment.py        ⬜ Phase 2 (skeleton)
-│       └── health.py            ⬜ Phase 1
+│       ├── alerts.py            ⬜
+│       ├── cases.py             ⬜
+│       ├── enrichment.py        ⬜ (skeleton)
+│       └── health.py            ⬜
 └── utils/
-    └── aggregator.py            ⬜ Phase 2
+    └── aggregator.py            ⬜
+
+scripts/
+├── query_alerts.py              ✅
+└── test_alert_schema.py         ✅
 
 tests/
-├── test_elasticsearch.py        ⬜
-├── test_telegram.py             ⬜
+├── test_elasticsearch.py       ✅ 
+├── test_telegram.py            ⬜
 ├── test_alerts_router.py        ⬜
-└── test_cases_router.py         ⬜
+└── test_cases_router.py        ⬜
+
+.github/
+└── pull_request_template.md   ✅
 ```
+
+---
+
+## Sıradaki Görevler (Kim Ne Yapacak)
+
+| Görev | Kim | Öncelik |
+|-------|-----|---------
+| provide fields and tags | @elif | HIGH
+| Case schemas + ES service | @sena | HIGH |
+| Telegram service | @ömer | MEDIUM |
+| FastAPI app + routers | @all | MEDIUM |
+| Enrichment.py | @zehra | MEDIUM |
+| Unit testler | @all | LOW |
