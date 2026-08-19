@@ -1,3 +1,10 @@
+"""Dev/debug CLI: to manually test the schema.py code.
+
+Usage:
+    Uv run python scripts/test_alert_schema.py
+Note: Specifying severity sometimes causes an error, in this case it can be removed.
+
+"""
 """Alert schema validation test with real ES data."""
 
 import asyncio
