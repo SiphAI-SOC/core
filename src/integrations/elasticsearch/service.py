@@ -96,17 +96,19 @@ class ElasticsearchService:
             structlog.get_logger().error("get_alert_fields_failed", alert_id=alert_id, error=str(e))
             return None
 
-        hits = response["hits"]["hits"]
+        hits = response.get("hits", {}).get("hits", [])
         if not hits:
             structlog.get_logger().warning("alert_not_found", alert_id=alert_id)
             return None
 
         hit = hits[0]
-        source: dict[str, Any] = hit["_source"]
+        source: dict[str, Any] = hit.get("_source", {})
+
+        # Kibana alert verilerini güvenli bir şekilde alıyoruz
         kibana_alert = source.get("kibana", {}).get("alert", {})
 
         return {
-            "id": hit["_id"],
+            "id": hit.get("_id"),
             "timestamp": source.get("@timestamp"),
             "severity": kibana_alert.get("severity"),
             "rule_name": kibana_alert.get("rule", {}).get("name"),
@@ -133,7 +135,7 @@ class ElasticsearchService:
             structlog.get_logger().error(
                 "invalid_alert_status",
                 new_status=new_status,
-                allowed=list(self.VALID_STATUSES),
+                allowed=sorted(self.VALID_STATUSES),
             )
             return False
 
@@ -150,7 +152,12 @@ class ElasticsearchService:
             doc["kibana.alert.comment"] = comment
 
         try:
-            await self.client.update(index=concrete_index, id=alert_id, doc=doc)
+            await self.client.update(
+                index=concrete_index,
+                id=alert_id,
+                doc=doc,
+                refresh="wait_for",
+            )
         except NotFoundError:
             structlog.get_logger().warning("alert_not_found", alert_id=alert_id)
             return False
@@ -164,6 +171,10 @@ class ElasticsearchService:
     async def add_alert_tags(self, alert_id: str, tags: list[str]) -> bool:
         """Alert'e, duplicate kontrolü yaparak yeni tag(ler) ekler."""
         assert self.client is not None
+
+        if not tags:
+            structlog.get_logger().info("add_alert_tags_noop", alert_id=alert_id, reason="empty_tags")
+            return True
 
         concrete_index = await self._resolve_concrete_index(alert_id)
         if concrete_index is None:
@@ -186,7 +197,12 @@ class ElasticsearchService:
         }
 
         try:
-            await self.client.update(index=concrete_index, id=alert_id, script=script)
+            await self.client.update(
+                index=concrete_index,
+                id=alert_id,
+                script=script,
+                refresh="wait_for",
+            )
         except NotFoundError:
             structlog.get_logger().warning("alert_not_found", alert_id=alert_id)
             return False
