@@ -84,7 +84,7 @@ class ElasticsearchService:
         return hits[0]["_index"]
 
     async def get_alert_fields(self, alert_id: str) -> dict[str, Any] | None:
-        """Bir alert'in önemli field'larını structured bir dict olarak döndürür."""
+        """Bir alert'in ham ES _source verisini döndürür (mapping schemas.py tarafında yapılır)."""
         assert self.client is not None
         try:
             response = await self.client.search(
@@ -104,21 +104,10 @@ class ElasticsearchService:
         hit = hits[0]
         source: dict[str, Any] = hit.get("_source", {})
 
-        # Kibana alert verilerini güvenli bir şekilde alıyoruz
-        kibana_alert = source.get("kibana", {}).get("alert", {})
+        # _id bilgisini koruyoruz (schema isterse kullanır)
+        source.setdefault("_id", hit.get("_id"))
 
-        return {
-            "id": hit.get("_id"),
-            "timestamp": source.get("@timestamp"),
-            "severity": kibana_alert.get("severity"),
-            "rule_name": kibana_alert.get("rule", {}).get("name"),
-            "source_ip": source.get("source", {}).get("ip"),
-            "destination_ip": source.get("destination", {}).get("ip"),
-            "host_name": source.get("host", {}).get("name"),
-            "message": kibana_alert.get("reason"),
-            "status": kibana_alert.get("workflow_status"),
-            "tags": kibana_alert.get("workflow_tags", []),
-        }
+        return source
 
     VALID_STATUSES: ClassVar[set[str]] = {"new", "in_progress", "resolved", "false_positive"}
 
