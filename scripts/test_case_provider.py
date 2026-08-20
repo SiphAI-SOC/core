@@ -6,6 +6,9 @@ from src.core.config.settings import get_settings
 from src.core.interfaces.case_provider import ElasticsearchCaseProvider
 from src.integrations.elasticsearch.service import ElasticsearchService
 
+STATUS_LABELS = {0: "open", 10: "in-progress", 20: "closed"}
+SEVERITY_LABELS = {0: "low", 10: "medium", 20: "high", 30: "critical"}
+
 
 async def test_case_provider():
     es = ElasticsearchService(get_settings())
@@ -27,7 +30,8 @@ async def test_case_provider():
     print("=== Get Case ===")
     fetched = await provider.get_case(case_id)
     if fetched:
-        print(f"✅ Found: title={fetched['cases']['title']}, status={fetched['cases']['status']}")
+        status = STATUS_LABELS.get(fetched["cases"]["status"], fetched["cases"]["status"])
+        print(f"✅ Found: title={fetched['cases']['title']}, status={status}")
     else:
         print("❌ Case not found")
     print()
@@ -37,7 +41,8 @@ async def test_case_provider():
     updated = await provider.update_case_status(case_id, status=10)
     print(f"✅ Updated: {updated}")
     fetched = await provider.get_case(case_id)
-    print(f"  Status now: {fetched['cases']['status']}")
+    status = STATUS_LABELS.get(fetched["cases"]["status"], fetched["cases"]["status"])
+    print(f"  Status now: {status}")
     print()
 
     # 4. Add comment
@@ -53,9 +58,10 @@ async def test_case_provider():
     for c in listing["cases"]:
         cid = c["_id"]
         ctitle = c["cases"]["title"]
-        cstatus = c["cases"]["status"]
+        cstatus = STATUS_LABELS.get(c["cases"]["status"], c["cases"]["status"])
         print(f"  - {cid} | {ctitle} | status={cstatus}")
 
+    await provider.close()
     await es.close()
 
 

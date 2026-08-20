@@ -77,6 +77,12 @@ class ElasticsearchCaseProvider(CaseProvider):
             self._client = self.es.client
         return self._client
 
+    async def close(self) -> None:
+        # Ayrı client kurulduysa onu kapat (ana client es.close() tarafından kapatılır)
+        if self._client is not None and self._client is not self.es.client:
+            await self._client.close()
+            self._client = None
+
     async def create_case(
         self,
         title: str,
