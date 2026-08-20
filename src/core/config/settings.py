@@ -20,6 +20,10 @@ class Settings(BaseSettings):
     elasticsearch_ca_certs: str | None = None
     # Verilirse basic_auth yerine API key ile bağlanılır
     elasticsearch_api_key: str | None = None
+    # Case write işlemleri için ayrı (yüksek yetkili) API key
+    elasticsearch_case_api_key: str | None = None
+    # Case oluşturulurken created_by.profile_uid olarak yazılan kullanıcı profil UID'si
+    elasticsearch_profile_uid: str | None = None
 
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""

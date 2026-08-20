@@ -60,14 +60,14 @@
 |---------|-----|-------|
 | KQL ile alarm çekme | Phase 1 | ✅ Kodlandı |
 | ID'ye göre alarm çekme | Phase 1 | ✅ Kodlandı |
-| Alarm field bilgileri | Phase 1 | ✅ Kodlandı |
-| Alarm status güncelleme | Phase 1 | ✅ Kodlandı |
-| Alarma etiket ekleme | Phase 1 | ✅ Kodlandı |
+| Alarm field bilgileri | Phase 1 | 📝 Skeleton (TODO) |
+| Alarm status güncelleme | Phase 1 | 📝 Skeleton (TODO) |
+| Alarma etiket ekleme | Phase 1 | 📝 Skeleton (TODO) |
 | Elasticsearch health check | Phase 1 | ✅ Kodlandı |
-| Telegram alert bildirimi | Phase 1 | ✅ Kodlandı |
-| Case oluşturma | Phase 2 | ✅ Kodlandı |
-| Case'e alert ekleme | Phase 2 | ✅ Kodlandı |
-| Case'e yorum yazma | Phase 2 | ✅ Kodlandı |
+| Telegram alert bildirimi | Phase 1 | 📝 Skeleton (TODO) |
+| Case oluşturma | Phase 2 | 📝 Skeleton (TODO) |
+| Case'e alert ekleme | Phase 2 | 📝 Skeleton (TODO) |
+| Case'e yorum yazma | Phase 2 | 📝 Skeleton (TODO) |
 | Enrichment (tek IOC) | Phase 2 | 📝 Skeleton (TODO) |
 | Enrichment (batch) | Phase 2 | 📝 Skeleton (TODO) |
 | Redis cache | Phase 2 | ❌ Henüz yok |
