@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any, ClassVar
 
 import structlog
@@ -102,18 +103,19 @@ class ElasticsearchService:
 
         hit = hits[0]
         source: dict[str, Any] = hit["_source"]
+        kibana_alert = source.get("kibana", {}).get("alert", {})
 
         return {
             "id": hit["_id"],
             "timestamp": source.get("@timestamp"),
-            "severity": source.get("kibana.alert.severity"),
-            "rule_name": source.get("kibana.alert.rule.name"),
+            "severity": kibana_alert.get("severity"),
+            "rule_name": kibana_alert.get("rule", {}).get("name"),
             "source_ip": source.get("source", {}).get("ip"),
             "destination_ip": source.get("destination", {}).get("ip"),
             "host_name": source.get("host", {}).get("name"),
-            "message": source.get("kibana.alert.reason"),
-            "status": source.get("kibana.alert.workflow_status"),
-            "tags": source.get("kibana.alert.workflow_tags", []),
+            "message": kibana_alert.get("reason"),
+            "status": kibana_alert.get("workflow_status"),
+            "tags": kibana_alert.get("workflow_tags", []),
         }
 
     VALID_STATUSES: ClassVar[set[str]] = {"new", "in_progress", "resolved", "false_positive"}
@@ -141,12 +143,11 @@ class ElasticsearchService:
             return False
 
         doc: dict[str, Any] = {
-            "kibana.alert": {
-                "workflow_status": new_status,
-            }
+            "kibana.alert.workflow_status": new_status,
+            "kibana.alert.workflow_status_update_timestamp": datetime.now(UTC).isoformat(),
         }
         if comment:
-            doc["kibana.alert"]["comment"] = comment
+            doc["kibana.alert.comment"] = comment
 
         try:
             await self.client.update(index=concrete_index, id=alert_id, doc=doc)
@@ -171,11 +172,12 @@ class ElasticsearchService:
 
         script = {
             "source": (
-                "if (ctx._source['kibana.alert'] == null) { ctx._source['kibana.alert'] = [:]; } "
-                "if (ctx._source['kibana.alert']['workflow_tags'] == null) { ctx._source['kibana.alert']['workflow_tags'] = []; } "
+                "if (ctx._source.kibana == null) { ctx._source.kibana = [:]; } "
+                "if (ctx._source.kibana.alert == null) { ctx._source.kibana.alert = [:]; } "
+                "if (ctx._source.kibana.alert.workflow_tags == null) { ctx._source.kibana.alert.workflow_tags = []; } "
                 "for (tag in params.tags) { "
-                "  if (!ctx._source['kibana.alert']['workflow_tags'].contains(tag)) { "
-                "    ctx._source['kibana.alert']['workflow_tags'].add(tag); "
+                "  if (!ctx._source.kibana.alert.workflow_tags.contains(tag)) { "
+                "    ctx._source.kibana.alert.workflow_tags.add(tag); "
                 "  } "
                 "} "
             ),
