@@ -76,9 +76,9 @@ class ElasticsearchAlertProvider(AlertProvider):
 
         # severity/status verildiyse exact-match term filtresi ekle
         if severity:
-            filters.append({"term": {"event.severity": severity}})
+            filters.append({"term": {"kibana.alert.severity": severity}})
         if status:
-            filters.append({"term": {"alert.status": status}})
+            filters.append({"term": {"kibana.alert.workflow_status": status}})
 
         # hiç filtre yoksa tüm dokümanları kapsayan match_all kullan
         query: dict[str, Any] = {"bool": {"filter": filters}} if filters else {"match_all": {}}

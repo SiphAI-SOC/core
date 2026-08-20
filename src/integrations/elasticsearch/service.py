@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from typing import Any, ClassVar
 
 import structlog
@@ -69,11 +68,15 @@ class ElasticsearchService:
         için, bir alert'in GERÇEKTE hangi concrete index'te olduğunu search+ids
         query ile bulur. Bulunamazsa None döner."""
         assert self.client is not None
-        response = await self.client.search(
-            index=ALERTS_INDEX,
-            query={"ids": {"values": [alert_id]}},
-            size=1,
-        )
+        try:
+            response = await self.client.search(
+                index=ALERTS_INDEX,
+                query={"ids": {"values": [alert_id]}},
+                size=1,
+            )
+        except Exception as e:
+            structlog.get_logger().error("resolve_concrete_index_failed", alert_id=alert_id, error=str(e))
+            return None
         hits = response["hits"]["hits"]
         if not hits:
             return None
@@ -103,14 +106,14 @@ class ElasticsearchService:
         return {
             "id": hit["_id"],
             "timestamp": source.get("@timestamp"),
-            "severity": source.get("event", {}).get("severity"),
-            "rule_name": source.get("rule", {}).get("name"),
+            "severity": source.get("kibana.alert.severity"),
+            "rule_name": source.get("kibana.alert.rule.name"),
             "source_ip": source.get("source", {}).get("ip"),
             "destination_ip": source.get("destination", {}).get("ip"),
             "host_name": source.get("host", {}).get("name"),
-            "message": source.get("message"),
-            "status": source.get("alert", {}).get("status"),
-            "tags": source.get("alert", {}).get("tags", []),
+            "message": source.get("kibana.alert.reason"),
+            "status": source.get("kibana.alert.workflow_status"),
+            "tags": source.get("kibana.alert.workflow_tags", []),
         }
 
     VALID_STATUSES: ClassVar[set[str]] = {"new", "in_progress", "resolved", "false_positive"}
@@ -138,13 +141,12 @@ class ElasticsearchService:
             return False
 
         doc: dict[str, Any] = {
-            "alert": {
-                "status": new_status,
-                "updated_at": datetime.now(UTC).isoformat(),
+            "kibana.alert": {
+                "workflow_status": new_status,
             }
         }
         if comment:
-            doc["alert"]["comment"] = comment
+            doc["kibana.alert"]["comment"] = comment
 
         try:
             await self.client.update(index=concrete_index, id=alert_id, doc=doc)
@@ -169,11 +171,11 @@ class ElasticsearchService:
 
         script = {
             "source": (
-                "if (ctx._source.alert == null) { ctx._source.alert = [:]; } "
-                "if (ctx._source.alert.tags == null) { ctx._source.alert.tags = []; } "
+                "if (ctx._source['kibana.alert'] == null) { ctx._source['kibana.alert'] = [:]; } "
+                "if (ctx._source['kibana.alert']['workflow_tags'] == null) { ctx._source['kibana.alert']['workflow_tags'] = []; } "
                 "for (tag in params.tags) { "
-                "  if (!ctx._source.alert.tags.contains(tag)) { "
-                "    ctx._source.alert.tags.add(tag); "
+                "  if (!ctx._source['kibana.alert']['workflow_tags'].contains(tag)) { "
+                "    ctx._source['kibana.alert']['workflow_tags'].add(tag); "
                 "  } "
                 "} "
             ),
