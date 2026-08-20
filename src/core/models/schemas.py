@@ -1,24 +1,272 @@
-# TODO: enum.Enum import et
-# TODO: datetime.datetime import et
-# TODO: pydantic.BaseModel, Field import et
+from pydantic import BaseModel, Field, model_validator
+from enum import Enum
+from datetime import datetime
+from typing import Any
 
 
-# TODO: AlertStatus enum (new, in_progress, resolved, false_positive, escalated)
-# TODO: AlertSeverity enum (low, medium, high, critical)
+# Enums
+class AlertLifecycleStatus(str, Enum):
+    ACTIVE = "active"
+    RECOVERED = "recovered"
 
-# TODO: Alert modeli
-# TODO: AlertFilters modeli
-# TODO: AlertListResponse modeli
-# TODO: AlertDetailResponse modeli
-# TODO: AlertStatusUpdate modeli
 
-# TODO: CaseStatus enum
-# TODO: Case modeli
-# TODO: CaseCreate modeli
-# TODO: CaseResponse modeli
-# TODO: CaseNote modeli
+class AlertWorkflowStatus(str, Enum):
+    OPEN = "open"
+    ACKNOWLEDGED = "acknowledged"
+    IN_PROGRESS = "in-progress"
+    CLOSED = "closed"
 
-# TODO: IOCType enum (ip, hash, domain, url)
-# TODO: EnrichmentRequest modeli
-# TODO: EnrichmentResponse modeli
-# TODO: HealthResponse modeli
+
+class AlertSeverity(str, Enum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    CRITICAL = "critical"
+
+
+class AlertCloseReason(str, Enum):
+    FALSE_POSITIVE = "false_positive"
+    DUPLICATE = "duplicate"
+    TRUE_POSITIVE = "true_positive"
+    BENIGN_POSITIVE = "benign_positive"
+    AUTOMATED_CLOSURE = "automated_closure"
+    OTHER = "other"
+
+
+class CaseStatus(str, Enum):
+    OPEN = "open"
+    IN_PROGRESS = "in-progress"
+    CLOSED = "closed"
+
+
+# Alert Model
+class Alert(BaseModel):
+    model_config = {"populate_by_name": True}
+
+    # Core
+    id: str
+    title: str | None = None
+    reason: str | None = None
+    
+    # Status
+    lifecycle_status: AlertLifecycleStatus | None = None
+    workflow_status: AlertWorkflowStatus | None = None
+    workflow_reason: str | None = None
+    workflow_tags: list[str] | None = None
+    workflow_assignee_ids: list[str] | None = None
+    workflow_user: str | None = None
+    workflow_status_updated_at: datetime | None = None
+    
+    # Severity & Risk
+    severity: AlertSeverity | None = None
+    risk_score: float | None = None
+    
+    # Time
+    start: datetime | None = None
+    end: datetime | None = None
+    last_detected: datetime | None = None
+    intended_timestamp: datetime | None = None
+    original_time: datetime | None = None
+    duration_us: int | None = None
+    
+    # Rule
+    rule_uuid: str | None = None
+    rule_name: str | None = None
+    rule_category: str | None = None
+    rule_type: str | None = None
+    rule_description: str | None = None
+    rule_tags: list[str] | None = None
+    rule_author: str | list | None = None
+    rule_created_at: datetime | None = None
+    rule_updated_at: datetime | None = None
+    rule_revision: int | None = None
+    
+    # Network (ECS nested fields)
+    source_ip: str | None = None
+    dest_ip: str | None = None
+    
+    # Host
+    host_name: str | None = None
+    host_criticality: str | None = None
+    
+    # User
+    user_name: str | None = None
+    user_criticality: str | None = None
+    
+    # Case & Relations
+    case_ids: list[str] | None = None
+    attack_ids: list[str] | None = None
+    
+    # MITRE ATT&CK
+    attack_tactic: str | None = None
+    attack_technique: str | None = None
+    
+    # URL
+    url: str | None = None
+    
+    # Original Event
+    original_event_kind: str | None = None
+    original_event_category: str | list | None = None
+    original_event_type: str | list | None = None
+    original_event_module: str | list | None = None
+    original_event_action: str | None = None
+    original_event_provider: str | None = None
+    
+    # Raw
+    raw_event: dict | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def parse_es_fields(cls, data: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(data, dict):
+            return data
+        
+        def get(data: dict, key: str, default: Any = None) -> Any:
+            return data.get(key, default)
+        
+        return {
+            "id": data.get("kibana.alert.uuid"),
+            "title": data.get("kibana.alert.title"),
+            "reason": data.get("kibana.alert.reason"),
+            # Status
+            "lifecycle_status": data.get("kibana.alert.status"),
+            "workflow_status": data.get("kibana.alert.workflow_status"),
+            "workflow_reason": data.get("kibana.alert.workflow_reason"),
+            "workflow_tags": data.get("kibana.alert.workflow_tags"),
+            "workflow_assignee_ids": data.get("kibana.alert.workflow_assignee_ids"),
+            "workflow_user": data.get("kibana.alert.workflow_user"),
+            "workflow_status_updated_at": data.get("kibana.alert.workflow_status_updated_at"),
+            # Severity & Risk
+            "severity": data.get("kibana.alert.severity"),
+            "risk_score": data.get("kibana.alert.risk_score"),
+            # Time
+            "start": data.get("kibana.alert.start"),
+            "end": data.get("kibana.alert.end"),
+            "last_detected": data.get("kibana.alert.last_detected"),
+            "intended_timestamp": data.get("kibana.alert.intended_timestamp"),
+            "original_time": data.get("kibana.alert.original_time"),
+            "duration_us": data.get("kibana.alert.duration.us"),
+            # Rule
+            "rule_uuid": data.get("kibana.alert.rule.uuid"),
+            "rule_name": data.get("kibana.alert.rule.name"),
+            "rule_category": data.get("kibana.alert.rule.category"),
+            "rule_type": data.get("kibana.alert.rule.type"),
+            "rule_description": data.get("kibana.alert.rule.description"),
+            "rule_tags": data.get("kibana.alert.rule.tags"),
+            "rule_author": data.get("kibana.alert.rule.author"),
+            "rule_created_at": data.get("kibana.alert.rule.created_at"),
+            "rule_updated_at": data.get("kibana.alert.rule.updated_at"),
+            "rule_revision": data.get("kibana.alert.rule.revision"),
+            # Network - ECS nested objects
+            "source_ip": data.get("source", {}).get("address"),
+            "dest_ip": data.get("destination", {}).get("address"),
+            # Host
+            "host_name": data.get("host", {}).get("name") or data.get("host", {}).get("hostname"),
+            "host_criticality": data.get("kibana.alert.host.criticality_level"),
+            # User
+            "user_name": data.get("user", {}).get("name"),
+            "user_criticality": data.get("kibana.alert.user.criticality_level"),
+            # Case & Relations
+            "case_ids": data.get("kibana.alert.case_ids"),
+            "attack_ids": data.get("kibana.alert.attack_ids"),
+            # MITRE ATT&CK - threat is a list
+            "attack_tactic": (data.get("kibana.alert.rule.threat") or [{}])[0].get("tactic", {}).get("name"),
+            "attack_technique": (data.get("kibana.alert.rule.threat") or [{}])[0].get("technique", [{}])[0].get("name"),
+            # URL
+            "url": data.get("kibana.alert.url"),
+            # Original Event - ECS flattened fields
+            "original_event_kind": data.get("kibana.alert.original_event.kind"),
+            "original_event_category": data.get("kibana.alert.original_event.category"),
+            "original_event_type": data.get("kibana.alert.original_event.type"),
+            "original_event_module": data.get("kibana.alert.original_event.module"),
+            "original_event_action": data.get("kibana.alert.original_event.action"),
+            "original_event_provider": data.get("kibana.alert.original_event.provider"),
+            # Raw
+            "raw_event": data,
+        }
+
+
+class AlertFilters(BaseModel):
+    kql_query: str | None = Field(default=None, alias="kql_query")
+    severity: AlertSeverity | None = None
+    status: AlertWorkflowStatus | None = None
+    time_range: str = "now-24h"
+    page: int = 1
+    page_size: int = 20
+
+
+class AlertListResponse(BaseModel):
+    alerts: list[Alert]
+    total: int
+    page: int
+    page_size: int
+
+
+class AlertDetailResponse(BaseModel):
+    alert: Alert
+    enrichment: dict | None = None
+
+
+class AlertStatusUpdate(BaseModel):
+    status: AlertWorkflowStatus
+    comment: str | None = None
+
+
+class AlertTagsUpdate(BaseModel):
+    tags: list[str]
+
+
+# Case Models
+class Case(BaseModel):
+    id: str = Field(alias="id")
+    title: str
+    description: str | None = None
+    severity: AlertSeverity | None = None
+    status: CaseStatus | None = None
+    related_alerts: list[str] | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class CaseCreate(BaseModel):
+    title: str
+    description: str | None = None
+    severity: AlertSeverity | None = None
+    alert_ids: list[str] | None = None
+
+
+class CaseNote(BaseModel):
+    author: str
+    content: str
+    created_at: datetime | None = None
+
+
+class CaseResponse(BaseModel):
+    case: Case
+    notes: list[CaseNote] | None = None
+
+
+# Enrichment Models
+class IOCType(str, Enum):
+    IP = "ip"
+    HASH = "hash"
+    DOMAIN = "domain"
+    URL = "url"
+
+
+class EnrichmentRequest(BaseModel):
+    ioc_type: IOCType
+    ioc_value: str
+
+
+class BatchEnrichmentRequest(BaseModel):
+    iocs: list[EnrichmentRequest]
+
+
+# Health
+class HealthResponse(BaseModel):
+    status: str
+    version: str | None = None
+    cluster_name: str | None = None
+    cluster_status: str | None = None
+    number_of_nodes: int | None = None

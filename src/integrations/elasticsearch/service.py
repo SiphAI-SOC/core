@@ -9,13 +9,6 @@ class ElasticsearchService:
         self.client: AsyncElasticsearch | None = None
 
     async def connect(self) -> None:
-    self.client = AsyncElasticsearch(
-        hosts=[self.settings.elasticsearch_host],
-        basic_auth=(self.settings.elasticsearch_username, self.settings.elasticsearch_password),
-        ca_certs=self.settings.elasticsearch_ca_certs or None,
-        verify_certs=self.settings.elasticsearch_ca_certs is not None
-    )
-    
         # api_key verilmişse onu kullan, yoksa basic_auth'a düş
         auth_kwargs = (
             {"api_key": self.settings.elasticsearch_api_key}
