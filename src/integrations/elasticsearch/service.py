@@ -1,7 +1,15 @@
-from elasticsearch import AsyncElasticsearch
-from elasticsearch.exceptions import ConnectionError, AuthenticationException
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any, ClassVar
+
 import structlog
-from src.core.config.settings import Settings
+from elasticsearch import AsyncElasticsearch
+from elasticsearch.exceptions import NotFoundError
+
+# alert_provider.py'deki ALERTS_INDEX ile aynı olmalı — circular import
+# yüzünden oradan import edemiyoruz, buraya da tanımlıyoruz.
+ALERTS_INDEX = ".alerts-*"
 
 class ElasticsearchService:
     def __init__(self, settings):
@@ -9,13 +17,6 @@ class ElasticsearchService:
         self.client: AsyncElasticsearch | None = None
 
     async def connect(self) -> None:
-    self.client = AsyncElasticsearch(
-        hosts=[self.settings.elasticsearch_host],
-        basic_auth=(self.settings.elasticsearch_username, self.settings.elasticsearch_password),
-        ca_certs=self.settings.elasticsearch_ca_certs or None,
-        verify_certs=self.settings.elasticsearch_ca_certs is not None
-    )
-    
         # api_key verilmişse onu kullan, yoksa basic_auth'a düş
         auth_kwargs = (
             {"api_key": self.settings.elasticsearch_api_key}
@@ -63,28 +64,134 @@ class ElasticsearchService:
     # search_alerts() ve get_alert_by_id(): src/core/interfaces/alert_provider.py
     # içindeki ElasticsearchAlertProvider'da implemente edildi.
 
-    async def get_alert_fields(self, alert_id: str) -> dict | None:
-        # TODO: get_alert_by_id() ile alert'i al
-        # TODO: Nested field'lara eriş (source.ip, destination.ip, rule.name, vb.)
-        # TODO: İlgili field'ları dict olarak döndür
-        pass
+    async def _resolve_concrete_index(self, alert_id: str) -> str | None:
+        """get()/update() gibi tekli-doküman API'leri wildcard index kabul etmediği
+        için, bir alert'in GERÇEKTE hangi concrete index'te olduğunu search+ids
+        query ile bulur. Bulunamazsa None döner."""
+        assert self.client is not None
+        response = await self.client.search(
+            index=ALERTS_INDEX,
+            query={"ids": {"values": [alert_id]}},
+            size=1,
+        )
+        hits = response["hits"]["hits"]
+        if not hits:
+            return None
+        return hits[0]["_index"]
+
+    async def get_alert_fields(self, alert_id: str) -> dict[str, Any] | None:
+        """Bir alert'in önemli field'larını structured bir dict olarak döndürür."""
+        assert self.client is not None
+        try:
+            response = await self.client.search(
+                index=ALERTS_INDEX,
+                query={"ids": {"values": [alert_id]}},
+                size=1,
+            )
+        except Exception as e:
+            structlog.get_logger().error("get_alert_fields_failed", alert_id=alert_id, error=str(e))
+            return None
+
+        hits = response["hits"]["hits"]
+        if not hits:
+            structlog.get_logger().warning("alert_not_found", alert_id=alert_id)
+            return None
+
+        hit = hits[0]
+        source: dict[str, Any] = hit["_source"]
+
+        return {
+            "id": hit["_id"],
+            "timestamp": source.get("@timestamp"),
+            "severity": source.get("event", {}).get("severity"),
+            "rule_name": source.get("rule", {}).get("name"),
+            "source_ip": source.get("source", {}).get("ip"),
+            "destination_ip": source.get("destination", {}).get("ip"),
+            "host_name": source.get("host", {}).get("name"),
+            "message": source.get("message"),
+            "status": source.get("alert", {}).get("status"),
+            "tags": source.get("alert", {}).get("tags", []),
+        }
+
+    VALID_STATUSES: ClassVar[set[str]] = {"new", "in_progress", "resolved", "false_positive"}
 
     async def update_alert_status(
-        self, alert_id: str, new_status: str, comment: str | None = None
+        self,
+        alert_id: str,
+        new_status: str,
+        comment: str | None = None,
     ) -> bool:
-        # TODO: await client.update() ile doc gönder
-        # TODO: alert.status ve alert.updated_at güncelle
-        # TODO: comment varsa ekle
-        # TODO: Başarılıysa True, başarısızsa False döndür
-        pass
+        """Alert'in durumunu (new/in_progress/resolved/false_positive) günceller."""
+        assert self.client is not None
+
+        if new_status not in self.VALID_STATUSES:
+            structlog.get_logger().error(
+                "invalid_alert_status",
+                new_status=new_status,
+                allowed=list(self.VALID_STATUSES),
+            )
+            return False
+
+        concrete_index = await self._resolve_concrete_index(alert_id)
+        if concrete_index is None:
+            structlog.get_logger().warning("alert_not_found", alert_id=alert_id)
+            return False
+
+        doc: dict[str, Any] = {
+            "alert": {
+                "status": new_status,
+                "updated_at": datetime.now(UTC).isoformat(),
+            }
+        }
+        if comment:
+            doc["alert"]["comment"] = comment
+
+        try:
+            await self.client.update(index=concrete_index, id=alert_id, doc=doc)
+        except NotFoundError:
+            structlog.get_logger().warning("alert_not_found", alert_id=alert_id)
+            return False
+        except Exception as e:
+            structlog.get_logger().error("update_alert_status_failed", alert_id=alert_id, error=str(e))
+            return False
+
+        structlog.get_logger().info("alert_status_updated", alert_id=alert_id, new_status=new_status)
+        return True
 
     async def add_alert_tags(self, alert_id: str, tags: list[str]) -> bool:
-        # TODO: await client.update() ile script kullan
-        # TODO: Painless script ile alert.tags array'ine ekle
-        # TODO: Duplicate check: if (!ctx._source.alert.tags.contains(tag))
-        # TODO: params ile tags array'ini gönder
-        # TODO: Başarılıysa True, başarısızsa False döndür
-        pass
+        """Alert'e, duplicate kontrolü yaparak yeni tag(ler) ekler."""
+        assert self.client is not None
+
+        concrete_index = await self._resolve_concrete_index(alert_id)
+        if concrete_index is None:
+            structlog.get_logger().warning("alert_not_found", alert_id=alert_id)
+            return False
+
+        script = {
+            "source": (
+                "if (ctx._source.alert == null) { ctx._source.alert = [:]; } "
+                "if (ctx._source.alert.tags == null) { ctx._source.alert.tags = []; } "
+                "for (tag in params.tags) { "
+                "  if (!ctx._source.alert.tags.contains(tag)) { "
+                "    ctx._source.alert.tags.add(tag); "
+                "  } "
+                "} "
+            ),
+            "lang": "painless",
+            "params": {"tags": tags},
+        }
+
+        try:
+            await self.client.update(index=concrete_index, id=alert_id, script=script)
+        except NotFoundError:
+            structlog.get_logger().warning("alert_not_found", alert_id=alert_id)
+            return False
+        except Exception as e:
+            structlog.get_logger().error("add_alert_tags_failed", alert_id=alert_id, error=str(e))
+            return False
+
+        structlog.get_logger().info("alert_tags_added", alert_id=alert_id, tags=tags)
+        return True
 
     async def create_case(
         self,

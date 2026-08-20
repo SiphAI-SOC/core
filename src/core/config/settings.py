@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     webhook_secret: str = ""
 
+    # Elasticsearch retry / timeout (elasticsearch_client.py için)
+    max_retries: int = 3
+    request_timeout: int = 30
+
     rate_limit_requests: int = 100
     rate_limit_window: int = 60
 

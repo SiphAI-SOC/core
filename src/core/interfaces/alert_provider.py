@@ -30,6 +30,23 @@ class AlertProvider(ABC):
         """Tek bir alert document'ını id ile getirir, yoksa None döner."""
         ...
 
+    @abstractmethod
+    async def get_alert_fields(self, alert_id: str) -> dict[str, Any] | None:
+        """Alert'in önemli field'larını yapılandırılmış dict olarak döndürür."""
+        ...
+
+    @abstractmethod
+    async def update_alert_status(
+        self, alert_id: str, status: str, comment: str | None = None
+    ) -> bool:
+        """Alert durumunu günceller (new/in_progress/resolved/false_positive)."""
+        ...
+
+    @abstractmethod
+    async def add_alert_tags(self, alert_id: str, tags: list[str]) -> bool:
+        """Alert'e duplicate kontrolü yaparak tag(ler) ekler."""
+        ...
+
 
 class ElasticsearchAlertProvider(AlertProvider):
     """AlertProvider'ın Elasticsearch implementasyonu. Bağlı bir ElasticsearchService kullanır."""
@@ -118,3 +135,14 @@ class ElasticsearchAlertProvider(AlertProvider):
 
         hit = hits[0]
         return {"_id": hit["_id"], **hit["_source"]}
+
+    async def get_alert_fields(self, alert_id: str) -> dict[str, Any] | None:
+        return await self.es.get_alert_fields(alert_id)
+
+    async def update_alert_status(
+        self, alert_id: str, status: str, comment: str | None = None
+    ) -> bool:
+        return await self.es.update_alert_status(alert_id, status, comment)
+
+    async def add_alert_tags(self, alert_id: str, tags: list[str]) -> bool:
+        return await self.es.add_alert_tags(alert_id, tags)
