@@ -55,3 +55,6 @@ Thumbs.db
 # Logs
 *.log
 logs/
+
+# Claude skills (local-only, not pushed to repo)
+.claude/skills/
