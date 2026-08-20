@@ -16,23 +16,28 @@ class ElasticsearchService:
         self.settings = settings 
         self.client: AsyncElasticsearch | None = None
 
-    async def connect(self) -> None:
-        # api_key verilmişse onu kullan, yoksa basic_auth'a düş
+    def _build_client(self, api_key: str | None = None) -> AsyncElasticsearch:
+        # Use api_key if provided; otherwise fall back to basic_auth.
         auth_kwargs = (
-            {"api_key": self.settings.elasticsearch_api_key}
+            {"api_key": api_key}
+            if api_key
+            else {"api_key": self.settings.elasticsearch_api_key}
             if self.settings.elasticsearch_api_key
             else {"basic_auth": (self.settings.elasticsearch_username, self.settings.elasticsearch_password)}
         )
 
-        # boş string de .env'den "verilmiş" gibi gelebilir, None'a normalize et
+        # An empty string may come from .env as if it were provided; normalize it to None.
         ca_certs = self.settings.elasticsearch_ca_certs or None
 
-        self.client = AsyncElasticsearch(
+        return AsyncElasticsearch(
             hosts=[self.settings.elasticsearch_host],
             ca_certs=ca_certs,
             verify_certs=ca_certs is not None,
             **auth_kwargs,
         )
+
+    async def connect(self) -> None:
+        self.client = self._build_client()
 
         try:
             info = await self.client.info()
@@ -202,38 +207,4 @@ class ElasticsearchService:
         structlog.get_logger().info("alert_tags_added", alert_id=alert_id, tags=tags)
         return True
 
-    async def create_case(
-        self,
-        title: str,
-        description: str,
-        severity: str,
-        alert_ids: list[str],
-        status: str = "open",
-    ) -> str | None:
-        # TODO: case_doc oluştur (title, description, severity, status, related_alerts, timestamps)
-        # TODO: await client.index(index="cases", document=case_doc)
-        # TODO: Her alert için case_id bağla
-        # TODO: case_id döndür, hata alırsan None döndür
-        pass
-
-    async def add_alerts_to_case(
-        self, alert_ids: list[str], case_id: str
-    ) -> bool:
-        # TODO: Her alert için await client.update() ile alert.case_id güncelle
-        # TODO: Başarılıysa True, başarısızsa False döndür
-        pass
-
-    async def add_case_note(
-        self, case_id: str, author: str, content: str
-    ) -> bool:
-        # TODO: await client.update() ile script kullan
-        # TODO: case.notes array'ine not ekle (author, content, created_at)
-        # TODO: case.updated_at güncelle
-        # TODO: Başarılıysa True, başarısızsa False döndür
-        pass
-
-    async def get_case(self, case_id: str) -> dict | None:
-        # TODO: await client.get(index="cases", id=case_id)
-        # TODO: _source + _id birleştir, döndür
-        # TODO: Hata alırsan None döndür
-        pass
+    
