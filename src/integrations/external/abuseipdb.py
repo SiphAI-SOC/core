@@ -1,23 +1,78 @@
-# TODO: httpx.AsyncClient import et
-# TODO: structlog import et
-# TODO: Settings'i import et
+"""AbuseIPDB API client (v2 /check endpoint)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+import structlog
+
+from src.core.config.settings import Settings
+
+
+def _status_error(status_code: int) -> str:
+    """HTTP durum kodunu hata türüne çevirir."""
+    if status_code == 429:
+        return "rate_limited"
+    if status_code >= 500:
+        return "http_5xx"
+    return "http_4xx"
 
 
 class AbuseIPDBService:
     BASE_URL = "https://api.abuseipdb.com/api/v2"
 
-    def __init__(self, settings):
-        # TODO: settings'i kaydet
-        # TODO: httpx.AsyncClient oluştur (base_url, headers={"Key": ..., "Accept": "application/json"})
-        pass
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self.client = httpx.AsyncClient(
+            base_url=self.BASE_URL,
+            headers={
+                "Key": settings.abuseipdb_api_key,
+                "Accept": "application/json",
+            },
+            timeout=30,
+        )
 
-    async def enrich_ip(self, ip: str, max_age_days: int = 90) -> dict:
-        # TODO: GET /check?ipAddress={ip}&maxAgeInDays={max_age_days}
-        # TODO: response.raise_for_status()
-        # TODO: data'yı çıkar (abuseConfidenceScore, totalReports, country, tags)
-        # TODO: Sonucu döndür
-        pass
+    async def enrich_ip(self, ip: str, max_age_days: int = 90) -> dict[str, Any]:
+        """IP itibar sorgusu. Başarıda extract edilmiş alanlar, hatada error dict'i döner."""
+        log = structlog.get_logger().bind(source="abuseipdb", ip=ip)
+        try:
+            response = await self.client.get(
+                "/check",
+                params={"ipAddress": ip, "maxAgeInDays": max_age_days},
+            )
+            response.raise_for_status()
+        except httpx.HTTPStatusError as e:
+            error = _status_error(e.response.status_code)
+            log.warning("AbuseIPDB HTTP error", status=e.response.status_code, error=error)
+            return {"source": "abuseipdb", "error": error}
+        except httpx.TimeoutException:
+            log.warning("AbuseIPDB request timed out")
+            return {"source": "abuseipdb", "error": "timeout"}
+        except httpx.RequestError as e:
+            log.warning("AbuseIPDB network error", error=str(e))
+            return {"source": "abuseipdb", "error": "network"}
 
-    async def close(self):
-        # TODO: client.aclose()
-        pass
+        try:
+            data = response.json()["data"]
+        except (KeyError, TypeError, ValueError):
+            log.warning("AbuseIPDB unexpected response shape")
+            return {"source": "abuseipdb", "error": "parse_error"}
+
+        result: dict[str, Any] = {
+            "abuse_confidence_score": data.get("abuseConfidenceScore", 0),
+            "total_reports": data.get("totalReports", 0),
+            "country_code": data.get("countryCode"),
+            "hostnames": data.get("hostnames", []),
+            "usage_type": data.get("usageType"),
+            "isp": data.get("isp"),
+        }
+        log.debug(
+            "AbuseIPDB enrichment ok",
+            score=result["abuse_confidence_score"],
+            reports=result["total_reports"],
+        )
+        return result
+
+    async def close(self) -> None:
+        await self.client.aclose()
