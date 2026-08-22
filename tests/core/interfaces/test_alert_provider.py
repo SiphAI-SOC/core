@@ -1,8 +1,11 @@
+from collections.abc import AsyncIterator
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from src.core.config.settings import get_settings
 from src.core.interfaces.alert_provider import ALERTS_INDEX, ElasticsearchAlertProvider
+from src.integrations.elasticsearch.service import ElasticsearchService
 
 
 def make_search_response(hits: list[dict], total: int) -> dict:
@@ -116,3 +119,48 @@ class TestGetAlertById:
         assert kwargs["index"] == ALERTS_INDEX
         assert kwargs["query"] == {"ids": {"values": ["alert-123"]}}
         assert kwargs["size"] == 1
+
+
+@pytest.fixture
+async def real_provider() -> AsyncIterator[ElasticsearchAlertProvider]:
+    es = ElasticsearchService(get_settings())
+    await es.connect()
+    try:
+        yield ElasticsearchAlertProvider(es)
+    finally:
+        await es.close()
+
+
+@pytest.mark.integration
+class TestSearchAlertsIntegration:
+    @pytest.mark.asyncio
+    async def test_returns_real_alerts_shape(self, real_provider: ElasticsearchAlertProvider) -> None:
+        result = await real_provider.search_alerts(time_range_start="now-30d", page_size=5)
+
+        assert isinstance(result["total"], int)
+        assert isinstance(result["alerts"], list)
+        assert result["page"] == 1
+        assert result["page_size"] == 5
+        for alert in result["alerts"]:
+            assert "_id" in alert
+
+
+@pytest.mark.integration
+class TestGetAlertByIdIntegration:
+    @pytest.mark.asyncio
+    async def test_found_matches_search_result(self, real_provider: ElasticsearchAlertProvider) -> None:
+        search_result = await real_provider.search_alerts(time_range_start="now-30d", page_size=1)
+        if not search_result["alerts"]:
+            pytest.skip("no alerts in the last 30d on the connected cluster")
+
+        alert_id = search_result["alerts"][0]["_id"]
+        alert = await real_provider.get_alert_by_id(alert_id)
+
+        assert alert is not None
+        assert alert["_id"] == alert_id
+
+    @pytest.mark.asyncio
+    async def test_not_found_returns_none(self, real_provider: ElasticsearchAlertProvider) -> None:
+        alert = await real_provider.get_alert_by_id("definitely-not-a-real-alert-id")
+
+        assert alert is None
