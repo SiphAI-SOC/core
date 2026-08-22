@@ -44,6 +44,15 @@ class AbuseIPDBService:
             response.raise_for_status()
         except httpx.HTTPStatusError as e:
             error = _status_error(e.response.status_code)
+            if e.response.status_code == 429:
+                # Docs: günlük kotada Retry-After ve X-RateLimit-* header'ları döner.
+                log.warning(
+                    "AbuseIPDB daily rate limit exceeded",
+                    error=error,
+                    retry_after=e.response.headers.get("Retry-After"),
+                    limit_reset=e.response.headers.get("X-RateLimit-Reset"),
+                )
+                return {"source": "abuseipdb", "error": error}
             log.warning("AbuseIPDB HTTP error", status=e.response.status_code, error=error)
             return {"source": "abuseipdb", "error": error}
         except httpx.TimeoutException:
@@ -66,6 +75,12 @@ class AbuseIPDBService:
             "hostnames": data.get("hostnames", []),
             "usage_type": data.get("usageType"),
             "isp": data.get("isp"),
+            # Docs'taki ek alanlar (non-verbose response'da da mevcut):
+            "is_whitelisted": data.get("isWhitelisted"),  # None olabilir: whitelist lookup yapılmamışsa
+            "is_tor": data.get("isTor"),
+            "domain": data.get("domain"),
+            "num_distinct_users": data.get("numDistinctUsers"),
+            "last_reported_at": data.get("lastReportedAt"),
         }
         log.debug(
             "AbuseIPDB enrichment ok",
