@@ -40,3 +40,15 @@ script'i ise type'ın da küçültülmesini bekleyerek yanlıştı (`"IP"` → `
 **Çözüm:** Kod değiştirilmedi (skeleton doğru); smoke script'inin beklentisi düzeltildi.
 `ENRICHMENT_PIPELINE.md`'deki "(lowercase)" ifadesinin yalnızca `ioc_value` için geçerli
 olduğu not edildi; orkestratör zaten `ioc_type`'ı küçük harfle geçirecek.
+
+## 4. `mypy src/integrations/external/` dizin geneli 14 hata — BİZDEN ÖNCE VARDI (kapsam dışı)
+
+**Belirti:** Yazdığımız 5 dosya tek tek mypy'den temiz geçerken, dizin geneli kontrolde
+14 hata çıktı. Hataların **tamamı `enrichment.py`'de** (no-untyped-def, empty-body, type-arg).
+
+**Sebep:** `enrichment.py` hâlâ TODO skeleton (commit `7abc515`, ekip liderinin push'u).
+Orkestratör bu görevde bilinçli olarak kapsam dışı bırakıldı; dosyaya dokunulmadı.
+
+**Durum:** Orkestratör görevi geldiğinde dosya zaten yeniden yazılacak ve hatalar o şekilde
+giderilecek. Yeni yazılan dosyalarda regresyon yok: `cache.py`, `rate_limiter.py`,
+`abuseipdb.py`, `greynoise.py`, `virustotal.py` — hepsi ruff + mypy temiz.
