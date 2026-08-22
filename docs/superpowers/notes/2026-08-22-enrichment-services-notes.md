@@ -1,0 +1,42 @@
+# Enrichment Servisleri — Geliştirme Notları ve Bilinen Sorunlar
+
+**Branch:** `feature/enrichment-service` · **Başlangıç:** 2026-08-22
+
+Karşılaşılan hatalar, çözümleri (veya çözülememişse durumu) buraya not edilir.
+
+---
+
+## 1. `.env` eski değişken adları — ÇÖZÜLDÜ
+
+**Belirti:** `Settings()` construct edilirken pydantic ValidationError:
+`elasticsearch_user: Extra inputs are not permitted`, `rate_limit_period: Extra inputs are not permitted`
+
+**Sebep:** Rebase öncesi yerel `.env`, arkadaşın güncellediği `settings.py` ile uyumsuz eski isimler içeriyordu.
+
+**Çözüm:** `.env` içindeki satırlar yeniden adlandırıldı:
+- `ELASTICSEARCH_USER=` → `ELASTICSEARCH_USERNAME=`
+- `RATE_LIMIT_PERIOD=` → `RATE_LIMIT_WINDOW=`
+
+> Not: Ekip üyelerinin de pull sonrası kendi `.env`lerini aynı şekilde güncellemesi gerekebilir.
+
+## 2. mypy ilk çalıştırma timeout — ÇÖZÜLDÜ
+
+**Belirti:** `uv run mypy src/integrations/external/cache.py` 120s timeout'a takıldı.
+
+**Sebep:** İlk çalıştırmada venv + type stub cache'inin soğuk olması.
+
+**Çözüm:** Tekrar çalıştırınca normal tamamlandı. İlk kurulumdan sonra sorun değil.
+
+## 3. Smoke testte AssertionError — ÇÖZÜLDÜ (hata testteydi, kodda değil)
+
+**Belirti:** Task 1 smoke script'inde `line 9, in main` → `AssertionError`. İlk teşhistte
+satır numarasını `set()` assert'i sanmıştık; aslında line 9 `enrichment_key("IP", ...)`
+assert'iydi.
+
+**Sebep:** Skeleton TODO'suna göre key formatı `f"enrichment:{ioc_type}:{ioc_value.lower()}"`
+— yani **sadece value** lowercase edilir, type edilmez. Kod buna uygun yazılmıştı; smoke
+script'i ise type'ın da küçültülmesini bekleyerek yanlıştı (`"IP"` → `"ip"` bekledi).
+
+**Çözüm:** Kod değiştirilmedi (skeleton doğru); smoke script'inin beklentisi düzeltildi.
+`ENRICHMENT_PIPELINE.md`'deki "(lowercase)" ifadesinin yalnızca `ioc_value` için geçerli
+olduğu not edildi; orkestratör zaten `ioc_type`'ı küçük harfle geçirecek.

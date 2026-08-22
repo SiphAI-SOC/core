@@ -1,36 +1,69 @@
-# TODO: redis.asyncio import et
-# TODO: json import et
-# TODO: structlog import et
-# TODO: Settings'i import et
+"""Enrichment sonuçları için Redis cache sarmalayıcısı."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import redis.asyncio as redis
+import structlog
+
+from src.core.config.settings import Settings
 
 
 class RedisCache:
-    def __init__(self, settings):
-        # TODO: settings'i kaydet
-        # TODO: client'ı None, ttl'yi ayarla
-        pass
+    """Enrichment sonuçlarını JSON olarak saklayan Redis sarmalayıcısı.
+
+    Cache hataları enrichment akışını düşürmez:
+    get her zaman dict | None, set her zaman bool döndürür.
+    """
+
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self.client: redis.Redis | None = None
+        self.ttl: int = settings.redis_cache_ttl
 
     async def connect(self) -> None:
-        # TODO: redis.from_url() ile client oluştur
-        # TODO: await client.ping() ile test et
-        # TODO: Log yaz
-        pass
+        self.client = redis.from_url(self.settings.redis_url)
+        try:
+            await self.client.ping()
+        except Exception as e:
+            structlog.get_logger().error("Redis connection failed", error=str(e))
+            raise
+        structlog.get_logger().info("Redis connected", url=self.settings.redis_url)
 
     async def close(self) -> None:
-        # TODO: client varsa kapat
-        pass
+        if self.client is not None:
+            await self.client.aclose()
+            self.client = None
+            structlog.get_logger().info("Redis connection closed")
 
-    async def get(self, key: str) -> dict | None:
-        # TODO: await client.get(key)
-        # TODO: json.loads() ile parse et
-        # TODO: Hata alırsan None döndür
-        pass
+    async def get(self, key: str) -> dict[str, Any] | None:
+        if self.client is None:
+            return None
+        try:
+            raw = await self.client.get(key)
+        except redis.RedisError as e:
+            structlog.get_logger().warning("Cache get failed", key=key, error=str(e))
+            return None
+        if raw is None:
+            return None
+        try:
+            value: dict[str, Any] = json.loads(raw)
+        except json.JSONDecodeError as e:
+            structlog.get_logger().warning("Cache parse failed", key=key, error=str(e))
+            return None
+        return value
 
-    async def set(self, key: str, value: dict) -> bool:
-        # TODO: await client.setex(key, ttl, json.dumps(value))
-        # TODO: Başarılıysa True, hata alırsan False döndür
-        pass
+    async def set(self, key: str, value: dict[str, Any]) -> bool:
+        if self.client is None:
+            return False
+        try:
+            await self.client.setex(key, self.ttl, json.dumps(value))
+            return True
+        except redis.RedisError as e:
+            structlog.get_logger().warning("Cache set failed", key=key, error=str(e))
+            return False
 
     def enrichment_key(self, ioc_type: str, ioc_value: str) -> str:
-        # TODO: f"enrichment:{ioc_type}:{ioc_value.lower()}" döndür
-        pass
+        return f"enrichment:{ioc_type}:{ioc_value.lower()}"
