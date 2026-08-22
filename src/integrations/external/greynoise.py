@@ -24,9 +24,11 @@ class GreyNoiseService:
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
+        # Key yoksa header gönderme: community endpoint kimliksiz günde 10 sorguya izin verir.
+        headers = {"key": settings.greynoise_api_key} if settings.greynoise_api_key else {}
         self.client = httpx.AsyncClient(
             base_url=self.BASE_URL,
-            headers={"key": settings.greynoise_api_key},
+            headers=headers,
             timeout=30,
         )
 
