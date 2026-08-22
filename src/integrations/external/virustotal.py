@@ -78,7 +78,17 @@ class VirusTotalService:
     async def enrich_hash(self, file_hash: str) -> dict[str, Any]:
         return await self._request(
             f"/files/{file_hash}",
-            ("last_analysis_stats", "reputation", "type_description", "size", "md5", "sha1", "sha256"),
+            (
+                "last_analysis_stats",
+                "reputation",
+                "type_description",
+                "size",
+                "md5",
+                "sha1",
+                "sha256",
+                # Docs: suggested_threat_label içerir (ör. "trojan.agent/generic").
+                "popular_threat_classification",
+            ),
         )
 
     async def enrich_url(self, url: str) -> dict[str, Any]:

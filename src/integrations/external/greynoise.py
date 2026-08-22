@@ -61,12 +61,13 @@ class GreyNoiseService:
             log.warning("GreyNoise unexpected response shape")
             return {"source": "greynoise", "error": "parse_error"}
 
+        # Not: Community API yalnızca routable IPv4 kabul eder (geçersizse 400 döner).
         result: dict[str, Any] = {
             "classification": classification,
             "noise": data.get("noise", False),
             "riot": data.get("riot", False),
             "name": data.get("name"),
-            "tags": data.get("tags", []),
+            "last_seen": data.get("last_seen"),
         }
         log.debug("GreyNoise enrichment ok", classification=classification)
         return result
