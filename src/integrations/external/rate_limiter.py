@@ -16,11 +16,11 @@ class RateLimiter:
     VIRUSTOTAL_WINDOW: int = 60  # saniye — 4 istek/dk
     ABUSEIPDB_LIMIT: int = 1000
     ABUSEIPDB_WINDOW: int = 86400  # saniye — 1000 istek/gün
-    GREYNOISE_LIMIT: int = 100
-    # Not: Ekip dokümanındaki "100/dk" güncel değil. docs.greynoise.io'ya göre gerçek
-    # limitler: kimliksiz 10 sorgu/gün, business-email free tier 50 sorgu/hafta.
-    # Sabit yine de dokümandaki değerle bırakıldı; upstream 429 dönince skip devreye girer.
-    GREYNOISE_WINDOW: int = 60  # saniye — 100 istek/dk
+    # Gerçek limitler (docs.greynoise.io): kimliksiz 10 sorgu/gün, business-email
+    # free tier 50 sorgu/hafta. Ekip dokümanındaki "100/dk" güncel değil.
+    # Anonim kotaya yakın muhafazakâr değer kullanılır; yine de upstream 429'da skip devreye girer.
+    GREYNOISE_LIMIT: int = 9
+    GREYNOISE_WINDOW: int = 86400  # saniye — 9 istek/gün (anonim kota 10/gün)
 
     def __init__(self) -> None:
         self.vt_limiter = AsyncLimiter(self.VIRUSTOTAL_LIMIT, self.VIRUSTOTAL_WINDOW)
