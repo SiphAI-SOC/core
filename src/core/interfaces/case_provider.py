@@ -78,7 +78,6 @@ class ElasticsearchCaseProvider(CaseProvider):
         return self._client
 
     async def close(self) -> None:
-        # Ayrı client kurulduysa onu kapat (ana client es.close() tarafından kapatılır)
         if self._client is not None and self._client is not self.es.client:
             await self._client.close()
             self._client = None
@@ -89,19 +88,19 @@ class ElasticsearchCaseProvider(CaseProvider):
         description: str,
         severity: int,
         alert_ids: list[str] | None = None,
-        author: str | None = None,
+        author: str = "",  # required; raises ValueError if left empty
     ) -> dict[str, Any]:
+        if not author:
+            raise ValueError("create_case requires an explicit 'author' — silent attribution is not allowed")
+
         now = datetime.now(timezone.utc).isoformat()
 
-        # references: alert connections (if any) 
+        # references: alert connections (if any)
         references = []
         if alert_ids:
             references = [{"id": aid, "type": "alert", "name": ""} for aid in alert_ids]
 
-        # case'i oluşturan kullanıcı: çağıran belirtirse onu, yoksa settings'teki kullanıcıyı kullan
-        case_author = author or self.es.settings.elasticsearch_username
-
-        created_by: dict[str, str] = {"username": case_author}
+        created_by: dict[str, str] = {"username": author}
         if self.es.settings.elasticsearch_profile_uid:
             created_by["profile_uid"] = self.es.settings.elasticsearch_profile_uid
 
@@ -127,10 +126,13 @@ class ElasticsearchCaseProvider(CaseProvider):
             }
         }
 
-        
+        # Kibana convention: case document IDs use the cases:{uuid} format.
+        case_id = f"cases:{uuid4()}"
         result = await self.client.index(
             index=CASE_INDEX,
             document=document,
+            id=case_id,
+            refresh="wait_for",
         )
         return {"id": result["_id"], **document}
 
@@ -138,7 +140,7 @@ class ElasticsearchCaseProvider(CaseProvider):
     async def get_case(self, case_id: str) -> dict[str, Any] | None:
         try:
             response = await self.client.get(index=CASE_INDEX, id=case_id)
-            return response["_source"]
+            return {"id": response["_id"], **response["_source"]}
         except NotFoundError:
             return None
 
@@ -154,11 +156,17 @@ class ElasticsearchCaseProvider(CaseProvider):
         case["cases"]["status"] = status
         case["cases"]["updated_at"] = datetime.now(timezone.utc).isoformat()
 
+        now_iso = case["cases"]["updated_at"]
+        if status == 10 and not case["cases"].get("in_progress_at"):
+            case["cases"]["in_progress_at"] = now_iso
+
+
         # Update the document in Elasticsearch
         await self.client.update(
             index=CASE_INDEX,
             id=case_id,
-            doc=case
+            doc=case,
+            refresh="wait_for",
         )
         return True
 
@@ -177,13 +185,14 @@ class ElasticsearchCaseProvider(CaseProvider):
             "owner": "securitySolution",
             "space_id": "default"
         }
-        await self.client.index(index=".cases-attachments", document=document)
+        await self.client.index(index=".cases-attachments", document=document, refresh="wait_for")
 
-        # case.total_comments sayacını artır
+        # Increment the case.total_comments counter
         await self.client.update(
             index=CASE_INDEX,
             id=case_id,
             script={"source": "ctx._source.cases.total_comments = (ctx._source.cases.total_comments ?: 0) + 1"},
+            refresh="wait_for",
         )
         return True
 
