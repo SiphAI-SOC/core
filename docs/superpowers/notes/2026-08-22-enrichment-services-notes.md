@@ -52,3 +52,4 @@ Orkestratör bu görevde bilinçli olarak kapsam dışı bırakıldı; dosyaya d
 **Durum:** Orkestratör görevi geldiğinde dosya zaten yeniden yazılacak ve hatalar o şekilde
 giderilecek. Yeni yazılan dosyalarda regresyon yok: `cache.py`, `rate_limiter.py`,
 `abuseipdb.py`, `greynoise.py`, `virustotal.py` — hepsi ruff + mypy temiz.
+- **GreyNoise gerçek limitler:** docs.greynoise.io — kimliksiz 10 sorgu/gün, business-email free tier 50 sorgu/hafta (Gmail vb. key alamıyor). PROJECT_PLANdaki "100/dk" güncel değil; RateLimiter sabiti şimdilik duruyor, upstream 429 verirse skip stratejisi devrede.
