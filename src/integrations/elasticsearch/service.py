@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, ClassVar
 
 import structlog
@@ -10,6 +12,29 @@ from elasticsearch.exceptions import NotFoundError
 # alert_provider.py'deki ALERTS_INDEX ile aynı olmalı — circular import
 # yüzünden oradan import edemiyoruz, buraya da tanımlıyoruz.
 ALERTS_INDEX = ".alerts-*"
+
+CASE_API_KEY_NAME = "siphai-case-writer"
+CASE_API_KEY_ENV_VAR = "ELASTICSEARCH_CASE_API_KEY"
+
+
+def _persist_env_var(env_path: str | Path, key: str, value: str) -> None:
+    """.env dosyasında KEY=value satırını günceller; yoksa dosyanın sonuna ekler.
+    Değer asla loglanmaz."""
+    path = Path(env_path)
+    pattern = re.compile(rf"^{re.escape(key)}=.*$", re.MULTILINE)
+    line = f"{key}={value}"
+
+    if path.exists():
+        content = path.read_text()
+        if pattern.search(content):
+            path.write_text(pattern.sub(line, content, count=1))
+            return
+        if not content.endswith("\n"):
+            content += "\n"
+        path.write_text(content + line + "\n")
+    else:
+        path.write_text(line + "\n")
+
 
 class ElasticsearchService:
     def __init__(self, settings):
@@ -65,6 +90,53 @@ class ElasticsearchService:
             }
         except Exception as e:  # noqa: BLE001
             return {"status": "error", "error": str(e)}
+
+    async def ensure_case_api_key(self) -> str:
+        """Case işlemleri için ayrı bir API key'in var olmasını garanti eder.
+
+        ELASTICSEARCH_CASE_API_KEY zaten tanımlıysa dokunmaz. Tanımlı değilse
+        aynı isimli hâlâ geçerli eski key'leri geçersiz kılıp yenisini üretir;
+        rol tanımı SADECE case index'lerine okuma/yazma verir (cluster yetkisi
+        yoktur). Üretilen encoded değer .env'e yazılır ve runtime settings
+        güncellenir. connect()'ten sonra çağrılmalıdır."""
+        existing: str | None = self.settings.elasticsearch_case_api_key
+        if existing:
+            return existing
+
+        assert self.client is not None
+        log = structlog.get_logger()
+
+        # Aynı isimli süresi geçmemiş eski key'leri temizle (yetim birikmesin).
+        try:
+            listing = await self.client.security.query_api_keys(name=CASE_API_KEY_NAME)
+            stale_ids = [k["id"] for k in listing.get("api_keys", []) if not k.get("invalidated")]
+            if stale_ids:
+                await self.client.security.invalidate_api_keys(ids=stale_ids)
+                log.info("case_api_key_stale_invalidated", count=len(stale_ids))
+        except Exception as e:  # noqa: BLE001 — temizlik best-effort, üretimi engellememeli
+            log.warning("case_api_key_cleanup_failed", error=str(e))
+
+        response = await self.client.security.create_api_key(
+            name=CASE_API_KEY_NAME,
+            role_descriptors={
+                CASE_API_KEY_NAME: {
+                    "cluster": [],
+                    "indices": [
+                        {
+                            "names": [".kibana_alerting_cases_*", ".cases-attachments"],
+                            "privileges": ["read", "write", "create_index"],
+                        }
+                    ],
+                }
+            },
+        )
+        encoded: str = response["encoded"]
+
+        _persist_env_var(".env", CASE_API_KEY_ENV_VAR, encoded)
+        self.settings.elasticsearch_case_api_key = encoded
+
+        log.info("case_api_key_created", name=CASE_API_KEY_NAME)
+        return encoded
 
     # search_alerts() ve get_alert_by_id(): src/core/interfaces/alert_provider.py
     # içindeki ElasticsearchAlertProvider'da implemente edildi.
