@@ -23,6 +23,14 @@ class AlertSeverity(str, Enum):
     HIGH = "high"
     CRITICAL = "critical"
 
+SEVERITY_TO_ES: dict[AlertSeverity, int] = {
+    AlertSeverity.LOW: 0,
+    AlertSeverity.MEDIUM: 10,
+    AlertSeverity.HIGH: 20,
+    AlertSeverity.CRITICAL: 30,
+}
+ES_TO_SEVERITY: dict[int, AlertSeverity] = {v: k for k, v in SEVERITY_TO_ES.items()}
+
 
 class AlertCloseReason(str, Enum):
     FALSE_POSITIVE = "false_positive"
@@ -37,6 +45,14 @@ class CaseStatus(str, Enum):
     OPEN = "open"
     IN_PROGRESS = "in-progress"
     CLOSED = "closed"
+
+# ES integer <-> enum bridge (at module level, after the enum definition)
+CASE_STATUS_TO_ES: dict[CaseStatus, int] = {
+    CaseStatus.OPEN: 0,
+    CaseStatus.IN_PROGRESS: 10,
+    CaseStatus.CLOSED: 20,
+}
+ES_TO_CASE_STATUS: dict[int, CaseStatus] = {v: k for k, v in CASE_STATUS_TO_ES.items()}
 
 
 # Alert Model
@@ -226,6 +242,40 @@ class Case(BaseModel):
     related_alerts: list[str] | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    owner: str | None = None
+    created_by: dict[str, Any] | None = None
+    total_comments: int = 0
+    in_progress_at: datetime | None = None
+    time_to_acknowledge: int | None = None   # duration in nanoseconds
+    time_to_resolve: int | None = None       # duration in nanoseconds
+
+    @model_validator(mode="before")
+    @classmethod
+    def parse_es_case(cls, data: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(data, dict) or "cases" not in data:
+            return data  # Leave unchanged if not in ES format (e.g., an API request)
+
+        body = data["cases"]
+        return {
+            "id": data.get("id") or data.get("_id"),  # create→"id", list→"_id"
+            "title": body.get("title"),
+            "description": body.get("description"),
+            "severity": ES_TO_SEVERITY.get(body.get("severity")),   # int → enum
+            "status": ES_TO_CASE_STATUS.get(body.get("status")),    # int → enum
+            "related_alerts": [
+                r["id"] for r in data.get("references", [])
+                if r.get("type") == "alert"
+            ],
+            "owner": body.get("owner"),
+            "created_by": body.get("created_by"),
+            "created_at": body.get("created_at"),
+            "updated_at": body.get("updated_at"),
+            "total_comments": body.get("total_comments", 0),
+            "in_progress_at": body.get("in_progress_at"),
+            "time_to_acknowledge": body.get("time_to_acknowledge"),
+            "time_to_resolve": body.get("time_to_resolve")
+            
+        }
 
 
 class CaseCreate(BaseModel):
@@ -233,6 +283,7 @@ class CaseCreate(BaseModel):
     description: str | None = None
     severity: AlertSeverity | None = None
     alert_ids: list[str] | None = None
+    author: str   # required — no silent attribution
 
 
 class CaseNote(BaseModel):

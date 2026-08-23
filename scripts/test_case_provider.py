@@ -21,6 +21,7 @@ async def test_case_provider():
         title="test-case-from-provider",
         description="CRUD test için oluşturuldu.",
         severity=20,  # high
+        author="test-runner",
     )
     case_id = created["id"]
     print(f"✅ Created: {case_id}")
