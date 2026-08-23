@@ -11,21 +11,28 @@ class RateLimiter:
 
     Limit aşıldığında beklemez; acquire_* False döndürür ve çağrı atlanır.
     """
+    # GreyNoise gerçek limitleri (docs.greynoise.io): kimliksiz 10 sorgu/gün,
+    # business-email ücretsiz tier 50 sorgu/HAFTA (Community API + Visualizer toplamı).
+    # Ekip dokümanındaki "100/dk" güncel değil. Yine de upstream 429'da skip devreye girer.
+    GREYNOISE_LIMIT_ANONYMOUS: int = 9
+    GREYNOISE_WINDOW_DAY: int = 86400  # saniye — anonim kota (10/gün)
+    GREYNOISE_LIMIT_FREE_TIER: int = 50
+    GREYNOISE_WINDOW_WEEK: int = 604800  # saniye — business-email ücretsiz tier (50/hafta)
 
     VIRUSTOTAL_LIMIT: int = 4
     VIRUSTOTAL_WINDOW: int = 60  # saniye — 4 istek/dk
     ABUSEIPDB_LIMIT: int = 1000
     ABUSEIPDB_WINDOW: int = 86400  # saniye — 1000 istek/gün
-    # Gerçek limitler (docs.greynoise.io): kimliksiz 10 sorgu/gün, business-email
-    # free tier 50 sorgu/hafta. Ekip dokümanındaki "100/dk" güncel değil.
-    # Anonim kotaya yakın muhafazakâr değer kullanılır; yine de upstream 429'da skip devreye girer.
-    GREYNOISE_LIMIT: int = 9
-    GREYNOISE_WINDOW: int = 86400  # saniye — 9 istek/gün (anonim kota 10/gün)
 
-    def __init__(self) -> None:
+    def __init__(self, greynoise_api_key: str | None = "") -> None:
         self.vt_limiter = AsyncLimiter(self.VIRUSTOTAL_LIMIT, self.VIRUSTOTAL_WINDOW)
         self.abuseipdb_limiter = AsyncLimiter(self.ABUSEIPDB_LIMIT, self.ABUSEIPDB_WINDOW)
-        self.greynoise_limiter = AsyncLimiter(self.GREYNOISE_LIMIT, self.GREYNOISE_WINDOW)
+        if greynoise_api_key:
+            # Authenticated ücretsiz tier: haftalık kota.
+            self.greynoise_limiter = AsyncLimiter(self.GREYNOISE_LIMIT_FREE_TIER, self.GREYNOISE_WINDOW_WEEK)
+        else:
+            # Anonim mod (key boş): günlük kota.
+            self.greynoise_limiter = AsyncLimiter(self.GREYNOISE_LIMIT_ANONYMOUS, self.GREYNOISE_WINDOW_DAY)
 
     async def acquire_vt(self) -> bool:
         return await self._acquire("virustotal", self.vt_limiter)

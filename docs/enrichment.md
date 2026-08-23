@@ -133,7 +133,7 @@ Offline testler gerçek ağa çıkmaz; canlı testler varsayılan atlanır.
 
 ## Bilinen Sınırlamalar
 
-- **GreyNoise anahtarsız anonim mod**: ~10 sorgu/gün; rate limiter bunu 9/gün ile sınırlar. Key business email gerektirir; `.env`'e girildiği an kod değişikliği olmadan tam kapasite çalışır (ücretsiz tier: 50 sorgu/hafta).
+- **GreyNoise anahtar moduna göre iki kota**: key boşken anonim mod (~10 sorgu/gün, limiter 9/gün ile sınırlar); business-email ücretsiz tier'da 50 sorgu/hafta (limiter 50/hafta). Haftalık kota Community API + Visualizer toplamıdır. Anahtar `.env`'e girildiğinde kod değişikliği gerekmez, limiter otomatik geçer.
 - **GreyNoise sadece IPv4**: community endpoint IPv6'da 400 döner → `http_4xx` hatası.
 - **AbuseIPDB günlük kota burst'i**: token bucket başta 1000 token verir; çok büyük batch kotayı erken tüketebilir.
 - **Skip-on-limit stratejisi**: kota dolunca beklenmez, o kaynak skip edilir; verdict düşer ama akış sürer (ekip kararı).

@@ -28,7 +28,7 @@ class EnrichmentService:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.cache = RedisCache(settings)
-        self.rate_limiter = RateLimiter()
+        self.rate_limiter = RateLimiter(settings.greynoise_api_key)
         self.vt = VirusTotalService(settings)
         self.abuseipdb = AbuseIPDBService(settings)
         self.greynoise = GreyNoiseService(settings)
