@@ -68,6 +68,17 @@ class TestSearchAlerts:
             {"query_string": {"query": "host.name: contabo-elastic"}}
         ]
 
+    async def test_kql_combined_with_filters(self, provider, es_service):
+        es_service.client.search.return_value = make_search_response([], 0)
+
+        await provider.search_alerts(kql_query="host.name: x", severity="high", status="open")
+
+        _, kwargs = es_service.client.search.call_args
+        bool_query = kwargs["query"]["bool"]
+        assert {"term": {"kibana.alert.severity": "high"}} in bool_query["filter"]
+        assert {"term": {"kibana.alert.workflow_status": "open"}} in bool_query["filter"]
+        assert bool_query["must"] == [{"query_string": {"query": "host.name: x"}}]
+
     async def test_pagination_computes_from_offset(self, provider, es_service):
         es_service.client.search.return_value = make_search_response([], 0)
 
@@ -133,7 +144,6 @@ async def real_provider() -> AsyncIterator[ElasticsearchAlertProvider]:
 
 @pytest.mark.integration
 class TestSearchAlertsIntegration:
-    @pytest.mark.asyncio
     async def test_returns_real_alerts_shape(self, real_provider: ElasticsearchAlertProvider) -> None:
         result = await real_provider.search_alerts(time_range_start="now-30d", page_size=5)
 
@@ -147,7 +157,6 @@ class TestSearchAlertsIntegration:
 
 @pytest.mark.integration
 class TestGetAlertByIdIntegration:
-    @pytest.mark.asyncio
     async def test_found_matches_search_result(self, real_provider: ElasticsearchAlertProvider) -> None:
         search_result = await real_provider.search_alerts(time_range_start="now-30d", page_size=1)
         if not search_result["alerts"]:
@@ -159,7 +168,6 @@ class TestGetAlertByIdIntegration:
         assert alert is not None
         assert alert["_id"] == alert_id
 
-    @pytest.mark.asyncio
     async def test_not_found_returns_none(self, real_provider: ElasticsearchAlertProvider) -> None:
         alert = await real_provider.get_alert_by_id("definitely-not-a-real-alert-id")
 
