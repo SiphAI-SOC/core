@@ -133,7 +133,7 @@
 | ES connect/close/health | ✅ | Phase 1 |
 | AlertProvider + ElasticsearchAlertProvider | ✅ | Phase 1 |
 | Alert Pydantic Models + ES field mapping | ✅ | Phase 1 |
-| Test scripts (query_alerts.py, test_alert_schema.py) | ✅ | Phase 1 |
+| Test scripts (test_alert_schema.py, test_case_provider.py) | ✅ | Phase 1 |
 
 ---
 
@@ -164,8 +164,9 @@ src/
     └── aggregator.py            ⬜
 
 scripts/
-├── query_alerts.py              ✅
-└── test_alert_schema.py         ✅
+├── query_alerts.py              ❌ kaldırıldı (yerini tests/ altındaki unit testler aldı)
+├── test_alert_schema.py         ✅
+└── test_case_provider.py        ✅
 
 tests/
 ├── test_elasticsearch.py       ✅ 
