@@ -1,7 +1,8 @@
-from pydantic import BaseModel, Field, model_validator
-from enum import Enum
 from datetime import datetime
+from enum import Enum
 from typing import Any
+
+from pydantic import BaseModel, Field, model_validator
 
 
 # Enums
@@ -63,7 +64,7 @@ class Alert(BaseModel):
     id: str
     title: str | None = None
     reason: str | None = None
-    
+
     # Status
     lifecycle_status: AlertLifecycleStatus | None = None
     workflow_status: AlertWorkflowStatus | None = None
@@ -72,11 +73,11 @@ class Alert(BaseModel):
     workflow_assignee_ids: list[str] | None = None
     workflow_user: str | None = None
     workflow_status_updated_at: datetime | None = None
-    
+
     # Severity & Risk
     severity: AlertSeverity | None = None
     risk_score: float | None = None
-    
+
     # Time
     start: datetime | None = None
     end: datetime | None = None
@@ -84,7 +85,7 @@ class Alert(BaseModel):
     intended_timestamp: datetime | None = None
     original_time: datetime | None = None
     duration_us: int | None = None
-    
+
     # Rule
     rule_uuid: str | None = None
     rule_name: str | None = None
@@ -96,30 +97,30 @@ class Alert(BaseModel):
     rule_created_at: datetime | None = None
     rule_updated_at: datetime | None = None
     rule_revision: int | None = None
-    
+
     # Network (ECS nested fields)
     source_ip: str | None = None
     dest_ip: str | None = None
-    
+
     # Host
     host_name: str | None = None
     host_criticality: str | None = None
-    
+
     # User
     user_name: str | None = None
     user_criticality: str | None = None
-    
+
     # Case & Relations
     case_ids: list[str] | None = None
     attack_ids: list[str] | None = None
-    
+
     # MITRE ATT&CK
     attack_tactic: str | None = None
     attack_technique: str | None = None
-    
+
     # URL
     url: str | None = None
-    
+
     # Original Event
     original_event_kind: str | None = None
     original_event_category: str | list | None = None
@@ -127,7 +128,7 @@ class Alert(BaseModel):
     original_event_module: str | list | None = None
     original_event_action: str | None = None
     original_event_provider: str | None = None
-    
+
     # Raw
     raw_event: dict | None = None
 
@@ -136,10 +137,10 @@ class Alert(BaseModel):
     def parse_es_fields(cls, data: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(data, dict):
             return data
-        
+
         def get(data: dict, key: str, default: Any = None) -> Any:
             return data.get(key, default)
-        
+
         return {
             "id": data.get("kibana.alert.uuid"),
             "title": data.get("kibana.alert.title"),
