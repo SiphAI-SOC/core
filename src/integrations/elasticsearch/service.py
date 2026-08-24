@@ -41,15 +41,22 @@ class ElasticsearchService:
         self.settings = settings 
         self.client: AsyncElasticsearch | None = None
 
-    def _build_client(self, api_key: str | None = None) -> AsyncElasticsearch:
-        # Use api_key if provided; otherwise fall back to basic_auth.
-        auth_kwargs = (
-            {"api_key": api_key}
-            if api_key
-            else {"api_key": self.settings.elasticsearch_api_key}
-            if self.settings.elasticsearch_api_key
-            else {"basic_auth": (self.settings.elasticsearch_username, self.settings.elasticsearch_password)}
-        )
+    def _build_client(
+        self,
+        api_key: str | None = None,
+        basic_auth: tuple[str, str] | None = None,
+    ) -> AsyncElasticsearch:
+        # Explicit basic_auth wins; otherwise api_key if provided;
+        # otherwise fall back to the settings' own credentials.
+        auth_kwargs: dict[str, Any]
+        if basic_auth is not None:
+            auth_kwargs = {"basic_auth": basic_auth}
+        elif api_key:
+            auth_kwargs = {"api_key": api_key}
+        elif self.settings.elasticsearch_api_key:
+            auth_kwargs = {"api_key": self.settings.elasticsearch_api_key}
+        else:
+            auth_kwargs = {"basic_auth": (self.settings.elasticsearch_username, self.settings.elasticsearch_password)}
 
         # An empty string may come from .env as if it were provided; normalize it to None.
         ca_certs = self.settings.elasticsearch_ca_certs or None
@@ -91,48 +98,101 @@ class ElasticsearchService:
         except Exception as e:  # noqa: BLE001
             return {"status": "error", "error": str(e)}
 
+    async def _is_case_key_active(self, encoded: str) -> bool:
+        """Checks server-side that an encoded API key is still valid.
+
+        The .env value only proves existence, not validity — a key can be
+        invalidated or wiped from the cluster while the file still holds it.
+        authenticate() with the key itself is the cheapest live check."""
+        probe = self._build_client(api_key=encoded)
+        try:
+            await probe.security.authenticate()
+            return True
+        except Exception:  # noqa: BLE001 — any auth failure means "not usable"
+            return False
+        finally:
+            await probe.close()
+
+    def _bootstrap_client(self) -> AsyncElasticsearch | None:
+        """Client for stale-key cleanup + creation.
+
+        Privileged key creation is impossible over an API-key session (ES
+        rejects derived keys carrying role descriptors), so when the main
+        session runs on an API key we bootstrap via user credentials instead.
+        Returns None when no usable credential combination exists."""
+        if self.settings.elasticsearch_api_key:
+            username = self.settings.elasticsearch_username
+            password = self.settings.elasticsearch_password
+            if username and password:
+                return self._build_client(basic_auth=(username, password))
+            return None
+        return self.client
+
     async def ensure_case_api_key(self) -> str:
-        """Case işlemleri için ayrı bir API key'in var olmasını garanti eder.
+        """Case işlemleri için ayrı bir API key'in var olmasını ve GEÇERLİ
+        olmasını garanti eder.
 
-        ELASTICSEARCH_CASE_API_KEY zaten tanımlıysa dokunmaz. Tanımlı değilse
-        aynı isimli hâlâ geçerli eski key'leri geçersiz kılıp yenisini üretir;
-        rol tanımı SADECE case index'lerine okuma/yazma verir (cluster yetkisi
-        yoktur). Üretilen encoded değer .env'e yazılır ve runtime settings
-        güncellenir. connect()'ten sonra çağrılmalıdır."""
+        ELASTICSEARCH_CASE_API_KEY tanımlıysa önce cluster'da geçerliliği
+        doğrulanır; geçerliyse dokunulmadan döner, geçersizse temizlenip
+        yenisi üretilir. Üretim, ana oturum API key ile açılmışsa kullanıcı
+        kimliğiyle ayrı bir bootstrap client üzerinden yapılır (derived key
+        kısıtı); kullanıcı bilgisi yoksa açık hata verir. Rol tanımı SADECE
+        case index'lerine okuma/yazma verir. Üretilen encoded değer .env'e
+        yazılır ve runtime settings güncellenir. connect()'ten sonra
+        çağrılmalıdır."""
         existing: str | None = self.settings.elasticsearch_case_api_key
-        if existing:
-            return existing
-
-        assert self.client is not None
         log = structlog.get_logger()
 
-        # Aynı isimli süresi geçmemiş eski key'leri temizle (yetim birikmesin).
-        try:
-            listing = await self.client.security.get_api_key(
-                name=CASE_API_KEY_NAME,
-                active_only=True,
-            )
-            stale_ids = [k["id"] for k in listing.get("api_keys", [])]
-            if stale_ids:
-                await self.client.security.invalidate_api_key(ids=stale_ids)
-                log.info("case_api_key_stale_invalidated", count=len(stale_ids))
-        except Exception as e:  # noqa: BLE001 — temizlik best-effort, üretimi engellememeli
-            log.warning("case_api_key_cleanup_failed", error=str(e))
+        if existing and await self._is_case_key_active(existing):
+            return existing
 
-        response = await self.client.security.create_api_key(
-            name=CASE_API_KEY_NAME,
-            role_descriptors={
-                CASE_API_KEY_NAME: {
-                    "cluster": [],
-                    "indices": [
-                        {
-                            "names": [".kibana_alerting_cases_*", ".cases-attachments"],
-                            "privileges": ["read", "write", "create_index"],
-                        }
-                    ],
-                }
-            },
-        )
+        if existing:
+            log.warning(
+                "case_api_key_env_value_inactive",
+                detail="stored ELASTICSEARCH_CASE_API_KEY is not valid on cluster; recreating",
+            )
+
+        assert self.client is not None
+        bootstrap = self._bootstrap_client()
+        if bootstrap is None:
+            raise RuntimeError(
+                "Cannot create case API key over an API-key session (derived keys "
+                "cannot carry role descriptors). Set ELASTICSEARCH_USERNAME / "
+                "ELASTICSEARCH_PASSWORD to allow bootstrap."
+            )
+
+        try:
+            # Aynı isimli süresi geçmemiş eski key'leri temizle (yetim birikmesin).
+            try:
+                listing = await bootstrap.security.get_api_key(
+                    name=CASE_API_KEY_NAME,
+                    active_only=True,
+                )
+                stale_ids = [k["id"] for k in listing.get("api_keys", [])]
+                if stale_ids:
+                    await bootstrap.security.invalidate_api_key(ids=stale_ids)
+                    log.info("case_api_key_stale_invalidated", count=len(stale_ids))
+            except Exception as e:  # noqa: BLE001 — temizlik best-effort, üretimi engellememeli
+                log.warning("case_api_key_cleanup_failed", error=str(e))
+
+            response = await bootstrap.security.create_api_key(
+                name=CASE_API_KEY_NAME,
+                role_descriptors={
+                    CASE_API_KEY_NAME: {
+                        "cluster": [],
+                        "indices": [
+                            {
+                                "names": [".kibana_alerting_cases_*", ".cases-attachments"],
+                                "privileges": ["read", "write", "create_index"],
+                            }
+                        ],
+                    }
+                },
+            )
+        finally:
+            if bootstrap is not self.client:
+                await bootstrap.close()
+
         encoded: str = response["encoded"]
 
         _persist_env_var(".env", CASE_API_KEY_ENV_VAR, encoded)
