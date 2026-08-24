@@ -108,10 +108,13 @@ class ElasticsearchService:
 
         # Aynı isimli süresi geçmemiş eski key'leri temizle (yetim birikmesin).
         try:
-            listing = await self.client.security.query_api_keys(name=CASE_API_KEY_NAME)
-            stale_ids = [k["id"] for k in listing.get("api_keys", []) if not k.get("invalidated")]
+            listing = await self.client.security.get_api_key(
+                name=CASE_API_KEY_NAME,
+                active_only=True,
+            )
+            stale_ids = [k["id"] for k in listing.get("api_keys", [])]
             if stale_ids:
-                await self.client.security.invalidate_api_keys(ids=stale_ids)
+                await self.client.security.invalidate_api_key(ids=stale_ids)
                 log.info("case_api_key_stale_invalidated", count=len(stale_ids))
         except Exception as e:  # noqa: BLE001 — temizlik best-effort, üretimi engellememeli
             log.warning("case_api_key_cleanup_failed", error=str(e))

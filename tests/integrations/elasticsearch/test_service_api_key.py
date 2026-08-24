@@ -1,6 +1,7 @@
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from elasticsearch._async.client import SecurityClient
 
 from src.integrations.elasticsearch.service import (
     CASE_API_KEY_ENV_VAR,
@@ -14,9 +15,16 @@ from src.integrations.elasticsearch.service import (
 def service() -> ElasticsearchService:
     svc = ElasticsearchService(settings=MagicMock())
     svc.settings.elasticsearch_case_api_key = None
+    # spec= locks the mock to the real client surface: calling a method that
+    # does not exist on the ES security client now fails the test with
+    # AttributeError instead of silently passing (regression guard).
+    # Note: spec the SecurityClient, not AsyncElasticsearch — `security` is an
+    # instance attribute created in __init__, so it is invisible to dir() of
+    # the class and a class-level spec would block legitimate access.
     svc.client = MagicMock()
-    svc.client.security.query_api_keys = AsyncMock(return_value={"api_keys": []})
-    svc.client.security.invalidate_api_keys = AsyncMock()
+    svc.client.security = MagicMock(spec=SecurityClient)
+    svc.client.security.get_api_key = AsyncMock(return_value={"api_keys": []})
+    svc.client.security.invalidate_api_key = AsyncMock()
     svc.client.security.create_api_key = AsyncMock(return_value={"encoded": "enc-123"})
     return svc
 
@@ -29,7 +37,7 @@ class TestEnsureCaseApiKey:
 
         assert result == "already-set"
         service.client.security.create_api_key.assert_not_called()
-        service.client.security.query_api_keys.assert_not_called()
+        service.client.security.get_api_key.assert_not_called()
 
     async def test_creates_restricted_key_and_persists_env(self, service, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
@@ -53,22 +61,23 @@ class TestEnsureCaseApiKey:
 
     async def test_invalidates_stale_same_name_keys(self, service, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
-        listing = {
-            "api_keys": [
-                {"id": "old-1", "invalidated": False},
-                {"id": "old-2", "invalidated": True},  # Already invalidated → left untouched
-            ]
-        }
-        service.client.security.query_api_keys = AsyncMock(return_value=listing)
+        # active_only=True filters invalidated keys server-side, so the listing
+        # only ever contains still-active keys.
+        listing = {"api_keys": [{"id": "old-1"}]}
+        service.client.security.get_api_key = AsyncMock(return_value=listing)
 
         await service.ensure_case_api_key()
 
-        service.client.security.invalidate_api_keys.assert_called_once_with(ids=["old-1"])
+        service.client.security.get_api_key.assert_called_once_with(
+            name=CASE_API_KEY_NAME,
+            active_only=True,
+        )
+        service.client.security.invalidate_api_key.assert_called_once_with(ids=["old-1"])
         service.client.security.create_api_key.assert_called_once()
 
     async def test_cleanup_failure_does_not_block_creation(self, service, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
-        service.client.security.query_api_keys = AsyncMock(side_effect=RuntimeError("boom"))
+        service.client.security.get_api_key = AsyncMock(side_effect=RuntimeError("boom"))
 
         result = await service.ensure_case_api_key()
 
