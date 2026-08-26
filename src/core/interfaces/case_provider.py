@@ -2,10 +2,11 @@
 
 from abc import ABC, abstractmethod
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, ClassVar
+>>>>>>> 8fa0e82 (refactor: API key yaklaşımını named user'a çevir (ES9 restricted index fix))
 from uuid import uuid4
 
-from elasticsearch import AsyncElasticsearch
+from elasticsearch import AsyncElasticsearch, ConflictError
 from elasticsearch.exceptions import NotFoundError
 
 from src.integrations.elasticsearch.service import ElasticsearchService
@@ -60,27 +61,24 @@ class CaseProvider(ABC):
 class ElasticsearchCaseProvider(CaseProvider):
     """Elasticsearch implementation."""
 
+    # OCC yeniden deneme üst sınırı: kalıcı çakışmada sonsuz döngüye girme.
+    MAX_COUNTER_ATTEMPTS: ClassVar[int] = 5
+
     def __init__(self, es_service: ElasticsearchService):
         self.es = es_service
-        # Separate client for case writes (higher-privileged).
-        # Uses ELASTICSEARCH_CASE_API_KEY if defined; otherwise falls back to the main client.
-        self._client: AsyncElasticsearch | None = None
 
     @property
     def client(self) -> AsyncElasticsearch:
-        if self._client is not None:
-            return self._client
-        case_api_key = self.es.settings.elasticsearch_case_api_key
-        if case_api_key:
-            self._client = self.es._build_client(case_api_key)
-        else:
-            self._client = self.es.client
-        return self._client
+        """Case işlemleri için client (restricted index yazımı).
+        
+        es.case_client, ELASTICSEARCH_CASE_USERNAME/PASSWORD ile
+        ayrı bir basic-auth client döndürür; tanımlı değilse ana client'a döner."""
+        return self.es.case_client
 
     async def close(self) -> None:
-        if self._client is not None and self._client is not self.es.client:
-            await self._client.close()
-            self._client = None
+        # Named user yaklaşımında ayrı client kapattığımız bir şey yok
+        # (her çağrıda yeniden oluşturulmaz, cached'dir).
+        pass
 
     async def create_case(
         self,
@@ -171,6 +169,8 @@ class ElasticsearchCaseProvider(CaseProvider):
         return True
 
     async def add_comment(self, case_id: str, comment: str, author: str) -> bool:
+        if not author:
+            raise ValueError("add_comment requires an explicit 'author' — silent attribution is not allowed")
         now = datetime.now(UTC).isoformat()
 
         document = {
@@ -187,14 +187,29 @@ class ElasticsearchCaseProvider(CaseProvider):
         }
         await self.client.index(index=".cases-attachments", document=document, refresh="wait_for")
 
-        # Increment the case.total_comments counter
-        await self.client.update(
-            index=CASE_INDEX,
-            id=case_id,
-            script={"source": "ctx._source.cases.total_comments = (ctx._source.cases.total_comments ?: 0) + 1"},
-            refresh="wait_for",
+        # Increment the case.total_comments counter in Python (proje kuralı:
+        # Painless yasak). Optimistic concurrency: sürüm korumalı kısmi güncelleme;
+        # okuma ile yazma arasına eşzamanlı bir yazım girerse (409) taze sürümle
+        # yeniden denenir.
+        for _attempt in range(self.MAX_COUNTER_ATTEMPTS):
+            current = await self.client.get(index=CASE_INDEX, id=case_id)
+            total = ((current["_source"].get("cases") or {}).get("total_comments")) or 0
+            try:
+                await self.client.update(
+                    index=CASE_INDEX,
+                    id=case_id,
+                    doc={"cases": {"total_comments": total + 1}},
+                    if_seq_no=current["_seq_no"],
+                    if_primary_term=current["_primary_term"],
+                    refresh="wait_for",
+                )
+                return True
+            except ConflictError:
+                continue
+        raise RuntimeError(
+            f"add_comment: total_comments could not be updated after "
+            f"{self.MAX_COUNTER_ATTEMPTS} attempts (persistent concurrent modification)"
         )
-        return True
 
     async def list_cases(
         self,
