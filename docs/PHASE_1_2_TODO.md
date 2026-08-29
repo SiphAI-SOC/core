@@ -201,3 +201,33 @@ tests/
 | Log formatının her modülde JSON & tutarlı olması | | MEDIUM
 
 > **Kapsam dışı (Faz 3 / MCP):** `health_check` MCP tool'u, tool hatasının handler global hata çevirisi (#16) uyumu, canlı cluster'da durum döndürme.
+
+---
+
+## Proje Geneli Backlog: Tooling & Code Quality
+
+> Bu bölüm, `pytest` geçmesine rağmen repo'nun `mypy --strict` / `ruff` kapılarını
+> tam geçirememesinin sebeplerini toplar. PR'lar bu maddelerden **yalnızca kendisinin
+> dokunduğu dosyalardakileri** çözmelidir; gerisi aşağı yukarı ayrı iş kalemidir.
+
+### 1. mypy --strict (repo geneli ~98 hata, dokunulmamış dosyalarda)
+- `src/api/*` (main, routers): TODO stub'lar — tip argümanı eksik, untyped def
+- `src/integrations/external/*` (enrichment, virustotal, greynoise, abuseipdb, rate_limiter)
+- `src/integrations/telegram/service.py`
+- `src/core/interfaces/case_provider.py`: `create_case` override LSP ihlali (`str | None` vs `str`)
+- `src/core/interfaces/alert_provider.py`: `Union-attr` (`AsyncElasticsearch | None` üzerinde `.search`)
+
+### 2. ruff BLE001 (blind except) — pre-existing
+- `src/integrations/elasticsearch/service.py`: 5 adet (`health_check`, `_resolve_concrete_index`,
+  `get_alert_fields`, `update_alert_status`, `add_alert_tags`)
+- `scripts/test_alert_schema.py:60` ve `test_conn.py:27`
+
+### 3. ruff F821 (undefined-name) — API TODO stub'ları
+- `src/api/*` dosyaları `FastAPI`, `APIRouter`, `AlertStatusUpdate`, `CaseCreateRequest` vb.
+  import etmeden kullanıyor. API gerçekten yazıldığında çözülecek (şimdilik stub).
+
+### 4. Notlar
+- `pyproject.toml` ayrıca `[dependency-groups] dev` biçimine taşındı (deprecated
+  `tool.uv.dev-dependencies` yerine).
+- `verify_certs=False` (TLS doğrulaması kapalı) geliştirme için **bilinçli** bir tercih —
+  üretimde `ca_certs` verilip `verify_certs=True` olacak. Bkz. PHASE_1_CODE_GUIDE.md.
