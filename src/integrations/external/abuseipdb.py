@@ -24,17 +24,21 @@ class AbuseIPDBService:
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
+        self.enabled = bool(settings.abuseipdb_api_key)
+        # Boş key'le Key header'ı gönderilmez; enabled=False iken ağ çağrısı hiç yapılmaz.
+        headers: dict[str, str] = {"Accept": "application/json"}
+        if self.enabled:
+            headers["Key"] = settings.abuseipdb_api_key
         self.client = httpx.AsyncClient(
             base_url=self.BASE_URL,
-            headers={
-                "Key": settings.abuseipdb_api_key,
-                "Accept": "application/json",
-            },
+            headers=headers,
             timeout=30,
         )
 
     async def enrich_ip(self, ip: str, max_age_days: int = 90) -> dict[str, Any]:
         """IP itibar sorgusu. Başarıda extract edilmiş alanlar, hatada error dict'i döner."""
+        if not self.enabled:
+            return {"source": "abuseipdb", "error": "api_key_not_configured"}
         log = structlog.get_logger().bind(source="abuseipdb", ip=ip)
         try:
             response = await self.client.get(

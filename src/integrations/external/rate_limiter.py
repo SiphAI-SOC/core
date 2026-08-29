@@ -43,6 +43,19 @@ class RateLimiter:
     async def acquire_greynoise(self) -> bool:
         return await self._acquire("greynoise", self.greynoise_limiter)
 
+    # Tüketmeyen kapasite kontrolleri: batch gate'i (batch_enrich) kota doluysa
+    # IOC'yi istek atmadan skipped_quota ile atar. acquire_* ile paralel olmaz;
+    # batch tek event loop'ta sıralı işlenirken peek→acquire arasında başka
+    # consumer giremez (cooperative asyncio), yarış yoktur.
+    def has_capacity_vt(self) -> bool:
+        return self.vt_limiter.has_capacity()
+
+    def has_capacity_abuseipdb(self) -> bool:
+        return self.abuseipdb_limiter.has_capacity()
+
+    def has_capacity_greynoise(self) -> bool:
+        return self.greynoise_limiter.has_capacity()
+
     async def _acquire(self, source: str, limiter: AsyncLimiter) -> bool:
         if not limiter.has_capacity():
             structlog.get_logger().warning("Rate limit reached, skipping call", source=source)

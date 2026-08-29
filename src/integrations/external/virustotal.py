@@ -30,14 +30,19 @@ class VirusTotalService:
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
+        self.enabled = bool(settings.virustotal_api_key)
+        # Boş key'le header gönderilmez; enabled=False iken ağ çağrısı hiç yapılmaz.
+        headers = {"x-apikey": settings.virustotal_api_key} if self.enabled else {}
         self.client = httpx.AsyncClient(
             base_url=self.BASE_URL,
-            headers={"x-apikey": settings.virustotal_api_key},
+            headers=headers,
             timeout=30,
         )
 
     async def _request(self, path: str, fields: tuple[str, ...]) -> dict[str, Any]:
         """GET isteği atar; başarıda istenen alanları, hatada error dict'ini döndürür."""
+        if not self.enabled:
+            return {"source": "virustotal", "error": "api_key_not_configured"}
         log = structlog.get_logger().bind(source="virustotal", path=path)
         try:
             response = await self.client.get(path)

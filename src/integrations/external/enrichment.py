@@ -34,11 +34,15 @@ class EnrichmentService:
         self.greynoise = GreyNoiseService(settings)
 
     async def connect(self) -> None:
-        """Redis'e bağlanır. Redis yoksa uyarır ve cache'siz devam eder."""
+        """Redis'e bağlanır. Redis yoksa ERROR log'a düşer, degraded modda cache'siz devam eder."""
         try:
             await self.cache.connect()
         except redis.RedisError as e:
-            structlog.get_logger().warning("Redis unavailable, enrichment continues without cache", error=str(e))
+            self.cache.degraded = True
+            structlog.get_logger().error(
+                "Redis unavailable, enrichment continues in degraded mode (no cache)",
+                error=str(e),
+            )
             self.cache.client = None
 
     async def close(self) -> None:
@@ -76,7 +80,7 @@ class EnrichmentService:
         cached = await self.cache.get(key)
         if cached is not None:
             log.debug("Enrichment cache hit", ioc_value=ioc_value)
-            return {**cached, "cached": True}
+            return {**cached, "cached": True, "degraded": self.cache.degraded}
 
         # Kaynak çağrıları yalnızca cache miss'te oluşturulur (cache hit'te coroutine israfı olmaz).
         fetched = await fetch_sources()
@@ -93,13 +97,34 @@ class EnrichmentService:
             "virustotal": vt_raw,
             "abuseipdb": abuseipdb_raw,
             "greynoise": greynoise_raw,
+            "risk_score": None,
             "verdict": self._calculate_verdict(vt, abuseipdb, greynoise),
             "cached": False,
             "enriched_at": datetime.now(UTC).isoformat(),
         }
-        await self.cache.set(key, result)
+        risk = self._risk_score(vt, abuseipdb, greynoise)
+        if risk is not None:
+            result["risk_score"] = round(risk, 2)
+        # Yalnızca tamamen başarılı sonuçlar cache'lenir; hata/limit içeren sonuçlar
+        # cache'e yazılmaz ki üst katman yeniden deneyebilsin ve hatalı veri servis edilmesin.
+        if not self._any_source_error(vt_raw, abuseipdb_raw, greynoise_raw):
+            await self.cache.set(key, result)
+        else:
+            log.debug("Enrichment result not cached (source error)", ioc_value=ioc_value)
+        logged = self.cache.client is None or self.cache.degraded
+        result["degraded"] = logged
+        if logged:
+            log.warning("Enrichment completed in degraded mode (cache unavailable)", ioc_value=ioc_value)
         log.info("Enrichment completed", ioc_value=ioc_value, verdict=result["verdict"])
         return result
+
+    @staticmethod
+    def _any_source_error(*source_results: dict[str, Any] | None) -> bool:
+        """Kaynaklardan herhangi biri error dict'i ise True (None normal, hata değil)."""
+        for raw in source_results:
+            if raw is not None and "error" in raw and "source" in raw:
+                return True
+        return False
 
     async def _enrich_ip_sources(self, ip: str) -> tuple[dict[str, Any], ...]:
         """IP için üç kaynağı paralel çağırır."""
@@ -121,25 +146,48 @@ class EnrichmentService:
         return source_result
 
     async def batch_enrich(self, iocs: list[dict[str, str]]) -> list[dict[str, Any]]:
-        """IOC listesini paralel enrich eder. Desteklenmeyen tip hata dict'i döner."""
+        """IOC listesini gönderim sırasıyla (deterministik) işler.
+
+        Politika (ekip kararı, docs/ENRICHMENT_PIPELINE.md): bir IOC'nin
+        ihtiyaç duyduğu kaynaklardan herhangi birinin kotası dolmuşsa o IOC
+        API'ye istek atılmadan {"source": ..., "error": "skipped_quota"} ile
+        döner — üst katman yeniden kuyruğa alabilir. Unsupported tip aynı
+        sırada unsupported_ioc_type ile işaretlenir. Sonuç listesi girdi ile
+        birebir aynı sıra ve uzunluktadır.
+        """
         dispatch = {
             "ip": self.enrich_ip,
             "domain": self.enrich_domain,
             "hash": self.enrich_hash,
             "url": self.enrich_url,
         }
-        tasks = []
+        results: list[dict[str, Any]] = []
         for ioc in iocs:
-            handler = dispatch.get(ioc.get("ioc_type", ""))
+            ioc_type = ioc.get("ioc_type", "")
+            ioc_value = ioc.get("ioc_value", "")
+            handler = dispatch.get(ioc_type)
             if handler is None:
-                tasks.append(self._unsupported(ioc.get("ioc_type", ""), ioc.get("ioc_value", "")))
-            else:
-                tasks.append(handler(ioc.get("ioc_value", "")))
-        return list(await asyncio.gather(*tasks))
+                results.append({"ioc_type": ioc_type, "ioc_value": ioc_value, "error": "unsupported_ioc_type"})
+                continue
+            depleted = self._quota_gate(ioc_type)
+            if depleted is not None:
+                results.append(
+                    {"ioc_type": ioc_type, "ioc_value": ioc_value, "source": depleted, "error": "skipped_quota"}
+                )
+                continue
+            results.append(await handler(ioc_value))
+        return results
 
-    @staticmethod
-    async def _unsupported(ioc_type: str, ioc_value: str) -> dict[str, Any]:
-        return {"ioc_type": ioc_type, "ioc_value": ioc_value, "error": "unsupported_ioc_type"}
+    def _quota_gate(self, ioc_type: str) -> str | None:
+        """IOC'nin ihtiyaç duyduğu kaynaklardan tükenmiş olanın adını döner; hepsi açıksa None."""
+        if not self.rate_limiter.has_capacity_vt():
+            return "virustotal"
+        if ioc_type == "ip":
+            if not self.rate_limiter.has_capacity_abuseipdb():
+                return "abuseipdb"
+            if not self.rate_limiter.has_capacity_greynoise():
+                return "greynoise"
+        return None
 
     # ------------------------------------------------------------------ #
     # Rate limit kapılı güvenli çağrılar
@@ -176,8 +224,80 @@ class EnrichmentService:
         return await self.greynoise.enrich_ip(ip)
 
     # ------------------------------------------------------------------ #
-    # Verdict hesabı
+    # Verdict hesabı (docs/ENRICHMENT_PIPELINE.md tablosu)
+    #
+    # Model: her kaynak 0-100 normalize alt skor üretir; ağırlıklı ortalamadan
+    # risk skoru çıkar. Ağırlıklar Settings'ten gelir (başlangıçta eşit).
+    #   VT        = (malicious+suspicious motor / toplam oy) × 100
+    #   AbuseIPDB = abuse_confidence_score (zaten 0-100)
+    #   GreyNoise = malicious → 100, benign → 0; unknown 404/nötr sinyal eklentisi
+    # Bu yaklaşım eski "ham motor toplama" modelinin aksine tek bir kaynağın
+    # tek başına sonucu belirlemesini engeller.
     # ------------------------------------------------------------------ #
+
+    VERDICT_MALICIOUS_THRESHOLD = 70
+    VERDICT_SUSPICIOUS_THRESHOLD = 30
+
+    @staticmethod
+    def _vt_subscore(vt: dict[str, Any]) -> float | None:
+        stats = vt.get("last_analysis_stats") if isinstance(vt, dict) else None
+        if not isinstance(stats, dict):
+            return None
+        malicious = int(stats.get("malicious") or 0)
+        suspicious = int(stats.get("suspicious") or 0)
+        total = sum(int(stats.get(k) or 0) for k in ("malicious", "suspicious", "harmless", "undetected", "timeout"))
+        if total <= 0:
+            return None
+        return ((malicious + suspicious) / total) * 100
+
+    @staticmethod
+    def _abuseipdb_subscore(abuseipdb: dict[str, Any]) -> float | None:
+        score = abuseipdb.get("abuse_confidence_score") if isinstance(abuseipdb, dict) else None
+        if not isinstance(score, (int, float)):
+            return None
+        return float(score)
+
+    @staticmethod
+    def _greynoise_subscore(greynoise: dict[str, Any]) -> float | None:
+        classification = greynoise.get("classification") if isinstance(greynoise, dict) else None
+        if classification == "malicious":
+            return 100.0
+        if classification == "benign":
+            return 0.0
+        # "unknown"/"neutral" sinyal eklentisi yapmaz (kanıt yok).
+        return None
+
+    def _risk_score(
+        self,
+        vt: dict[str, Any] | None = None,
+        abuseipdb: dict[str, Any] | None = None,
+        greynoise: dict[str, Any] | None = None,
+    ) -> float | None:
+        """Ağırlıklı ortalama risk skoru (0-100). Hiç kaynak puan üretmezse None."""
+        weighted_sum = 0.0
+        total_weight = 0.0
+
+        vt_score = self._vt_subscore(vt) if isinstance(vt, dict) else None
+        if vt_score is not None:
+            w = self.settings.verdict_weight_virustotal
+            weighted_sum += vt_score * w
+            total_weight += w
+
+        aipdb_score = self._abuseipdb_subscore(abuseipdb) if isinstance(abuseipdb, dict) else None
+        if aipdb_score is not None:
+            w = self.settings.verdict_weight_abuseipdb
+            weighted_sum += aipdb_score * w
+            total_weight += w
+
+        gn_score = self._greynoise_subscore(greynoise) if isinstance(greynoise, dict) else None
+        if gn_score is not None:
+            w = self.settings.verdict_weight_greynoise
+            weighted_sum += gn_score * w
+            total_weight += w
+
+        if total_weight == 0:
+            return None
+        return weighted_sum / total_weight
 
     def _calculate_verdict(
         self,
@@ -185,34 +305,12 @@ class EnrichmentService:
         abuseipdb: dict[str, Any] | None = None,
         greynoise: dict[str, Any] | None = None,
     ) -> str:
-        """ENRICHMENT_PIPELINE.md'deki tabloya göre malicious/suspicious/benign/unknown."""
-        malicious_count = 0
-        saw_any = False
-
-        stats = vt.get("last_analysis_stats") if isinstance(vt, dict) else None
-        if isinstance(stats, dict):
-            saw_any = True
-            malicious_count += int(stats.get("malicious") or 0)
-            malicious_count += int(stats.get("suspicious") or 0)
-
-        score = abuseipdb.get("abuse_confidence_score") if isinstance(abuseipdb, dict) else None
-        if score is not None:
-            saw_any = True
-            if score > 50:
-                malicious_count += 1
-
-        classification = greynoise.get("classification") if isinstance(greynoise, dict) else None
-        if classification is not None:
-            saw_any = True
-            if classification == "malicious":
-                malicious_count += 1
-            elif classification == "benign":
-                malicious_count -= 1
-
-        if not saw_any:
+        """Normalize risk skorundan malicious/suspicious/benign/unknown üretir."""
+        risk = self._risk_score(vt, abuseipdb, greynoise)
+        if risk is None:
             return "unknown"
-        if malicious_count >= 2:
+        if risk >= self.VERDICT_MALICIOUS_THRESHOLD:
             return "malicious"
-        if malicious_count == 1:
+        if risk >= self.VERDICT_SUSPICIOUS_THRESHOLD:
             return "suspicious"
         return "benign"

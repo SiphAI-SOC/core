@@ -128,3 +128,15 @@ async def test_unexpected_shape_returns_parse_error(settings):
     await service.close()
 
     assert result == {"source": "virustotal", "error": "parse_error"}
+
+
+async def test_empty_api_key_short_circuits_network(settings):
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("network must not be called with empty key")
+
+    disabled = settings.model_copy(update={"virustotal_api_key": ""})
+    service = make_service(disabled, handler)
+    result = await service.enrich_ip("1.2.3.4")
+    await service.close()
+
+    assert result == {"source": "virustotal", "error": "api_key_not_configured"}

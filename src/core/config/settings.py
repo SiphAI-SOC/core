@@ -52,6 +52,12 @@ class Settings(BaseSettings):
     rate_limit_requests: int = 100
     rate_limit_window: int = 60
 
+    # Verdict skorlaması: her kaynağın 0-100 normalize alt skorunun ağırlıklı ortalaması.
+    # Başlangıçta eşit (1.0); ileride gerçek veriyle kalibre edilecek (docs/ENRICHMENT_PIPELINE.md).
+    verdict_weight_virustotal: float = 1.0
+    verdict_weight_abuseipdb: float = 1.0
+    verdict_weight_greynoise: float = 1.0
+
 
 # get_settings() fonksiyonu (@lru_cache decorator ile)
 @lru_cache
