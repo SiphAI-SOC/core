@@ -190,3 +190,14 @@ tests/
 | FastAPI app + routers | @all | MEDIUM |
 | Enrichment.py | @zehra | MEDIUM |
 | Unit testler | @all | LOW |
+
+### Faz 1/2 — Merkezi Logging (structlog) — MCP harici
+
+| Görev | Kim | Öncelik |
+|-------|-----|---------
+| `src/core/logging.py` oluştur (JSON/console renderer, level Settings'ten) | | HIGH
+| Mevcut servis logger'larını merkezi config'e geçir | | HIGH
+| Global/standart structured-log hata yakalama davranışı | | MEDIUM
+| Log formatının her modülde JSON & tutarlı olması | | MEDIUM
+
+> **Kapsam dışı (Faz 3 / MCP):** `health_check` MCP tool'u, tool hatasının handler global hata çevirisi (#16) uyumu, canlı cluster'da durum döndürme.
