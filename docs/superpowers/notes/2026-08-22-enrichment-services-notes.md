@@ -85,9 +85,20 @@ bu PR'a engel değil.
 ağ çağrısı yapmadan `{"error": "api_key_not_configured"}` döner (GreyNoise deseni).
 Config hatası gerçek API hatasından ayrışır, kota israfı olmaz.
 
-**Ek 1 — Race iddiası REDDEDİLDİ (kanıtla):** aiolimiter.acquire içinde ilk kapasite
-kontrolünden tüketime (`self._level += amount`) kadar `await` yoktur; bizim koddaki
-`has_capacity()` → `acquire()` arasında da yield yoktur → cooperative asyncio'da
-check+consume atomiktir. Ampirik: 200 eşzamanlı `_acquire` → 4 alındı, 196 skip,
-0 bloke, 0.004s. Batch determinizmi asıl sorundu; o da Yorum 1(b) ile çözüldü.
-Lock eklenmemiştir (ölü kod olurdu).
+**Ek 1 — Race iddiası: bugünkü kodda yarış yok, YİNE DE lock savunmacı sigorta olarak eklendi**
+- Orijinal iddia (concurrent sıkışmada bloke) reddedildi: aiolimiter.acquire içinde ilk
+  kapasite kontrolünden tüketime (`self._level += amount`) kadar `await` yok; bizim kodda da
+  `has_capacity()` → `acquire()` arasında yield yok → cooperative asyncio'da check+consume
+  atomiktir. Ampirik: 200 eşzamanlı `_acquire` → tam kapasite geçti, 196 skip, 0 bloke.
+- Ekip lideri ikinci turda senaryoyu netleştirdi: "ileride farklı yerlerden aynı fonksiyonu
+  çağırınca ikisi başta True görür, biri işini bitirip kapasite dolunca diğeri kilitlenir."
+  Bu senaryo tek event loop'ta yine imkânsız (trace + gerçek-HTTP-beklemeli 200'lü test:
+  ok=4, skip=196, blocked=0, 0.011s). Lock eklemek davranışı değiştirmezdi.
+- **Karar (ekip + artı/eksi değerlendirmesi):** lock savunmacı sigorta olarak EKLENDİ.
+  Gerekçe: bugünkü atomiklik örtük; ileride fonksiyona araya `await` girecek bir düzenleme
+  yarışı gerçek yapar, lock bunu somut/gürültülü yapar. Sınırları kod yorumunda belgeli:
+  `asyncio.Lock` reentrant değil (aynı kaynağa iç içe acquire deadlock) ve çoklu event
+  loop/thread senaryosunda tek başına yetmez.
+- `RateLimiter._locks` (kaynak başına asyncio.Lock) eklendi; `_acquire` check+consume'u
+  `async with self._locks[source]` içinde yapar. `tests/integrations/external/test_rate_limiter.py`
+  concurrency testleri eklendi. Davranış değişmedi; tüm offline suite geçiyor.

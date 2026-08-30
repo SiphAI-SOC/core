@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import structlog
 from aiolimiter import AsyncLimiter
 
@@ -34,6 +36,13 @@ class RateLimiter:
             # Anonim mod (key boş): günlük kota.
             self.greynoise_limiter = AsyncLimiter(self.GREYNOISE_LIMIT_ANONYMOUS, self.GREYNOISE_WINDOW_DAY)
 
+        # Kaynak başına asyncio.Lock: _acquire'ı (check + consume) tek kritik bölgede toplar.
+        self._locks = {
+            "virustotal": asyncio.Lock(),
+            "abuseipdb": asyncio.Lock(),
+            "greynoise": asyncio.Lock(),
+        }
+
     async def acquire_vt(self) -> bool:
         return await self._acquire("virustotal", self.vt_limiter)
 
@@ -57,9 +66,20 @@ class RateLimiter:
         return self.greynoise_limiter.has_capacity()
 
     async def _acquire(self, source: str, limiter: AsyncLimiter) -> bool:
-        if not limiter.has_capacity():
-            structlog.get_logger().warning("Rate limit reached, skipping call", source=source)
-            return False
-        await limiter.acquire()
+        # Lock, "check-then-consume" dizilimini aynı anda yalnızca bir consumer'a açar.
+        #
+        # Önemli: mevcut tek event loop'lu cooperative asyncio'da kontrol ile tüketim
+        # arasında await OLMADIĞI için dizilim zaten atomiktir; yarış YOKTUR
+        # (test_rate_limiter py::test_concurrent_* kanıtlar). Bu lock, ileride bu
+        # fonksiyona araya await girebilecek bir düzenleme yapılırsa yarışı önleyen
+        # önleyici bir sigortadır; bugünkü davranışı DEĞİŞTİRMEZ.
+        #
+        # Dikkat: asyncio.Lock reentrant değildir — aynı source için iç içe acquire
+        # deadlock yapar. Her akış kaynak başına en fazla bir kez acquire_* çağırır.
+        async with self._locks[source]:
+            if not limiter.has_capacity():
+                structlog.get_logger().warning("Rate limit reached, skipping call", source=source)
+                return False
+            await limiter.acquire()
         structlog.get_logger().debug("Rate limit slot acquired", source=source)
         return True
