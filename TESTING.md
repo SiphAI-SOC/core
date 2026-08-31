@@ -152,5 +152,4 @@ uv run pytest tests/integrations/external/test_live.py -q -m live
 RUN_LIVE_TESTS=1 uv run pytest tests/integrations/external/test_live.py -q
 uv run pytest --cov=src --cov-report=term-missing tests/   # kapsam
 uv run ruff check tests/
-uv run mypy src/          # application code; tests are exempt (pytest fixtures are dynamic)
-```
+uv run mypy src/          # application code; tests are exempt (pytest fixtures are dynamic)```
