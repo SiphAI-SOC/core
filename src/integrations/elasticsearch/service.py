@@ -63,7 +63,7 @@ class ElasticsearchService:
                 "number_of_nodes": health["number_of_nodes"],
                 "active_shards": health["active_shards"]
             }
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             return {"status": "error", "error": str(e)}
 
     # search_alerts() ve get_alert_by_id(): src/core/interfaces/alert_provider.py
@@ -80,7 +80,7 @@ class ElasticsearchService:
                 query={"ids": {"values": [alert_id]}},
                 size=1,
             )
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             structlog.get_logger().error("resolve_concrete_index_failed", alert_id=alert_id, error=str(e))
             return None
         hits = response["hits"]["hits"]
@@ -97,7 +97,7 @@ class ElasticsearchService:
                 query={"ids": {"values": [alert_id]}},
                 size=1,
             )
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             structlog.get_logger().error("get_alert_fields_failed", alert_id=alert_id, error=str(e))
             return None
 
@@ -155,7 +155,7 @@ class ElasticsearchService:
         except NotFoundError:
             structlog.get_logger().warning("alert_not_found", alert_id=alert_id)
             return False
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             structlog.get_logger().error("update_alert_status_failed", alert_id=alert_id, error=str(e))
             return False
 
@@ -200,7 +200,7 @@ class ElasticsearchService:
         except NotFoundError:
             structlog.get_logger().warning("alert_not_found", alert_id=alert_id)
             return False
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             structlog.get_logger().error("add_alert_tags_failed", alert_id=alert_id, error=str(e))
             return False
 

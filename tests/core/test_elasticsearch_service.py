@@ -1,7 +1,8 @@
+
 import pytest
-from unittest.mock import AsyncMock, patch, MagicMock
-from src.integrations.elasticsearch.service import ElasticsearchService
+
 from src.core.config.settings import Settings
+from src.integrations.elasticsearch.service import ElasticsearchService
 
 
 @pytest.fixture

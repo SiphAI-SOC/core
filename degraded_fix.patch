@@ -1,0 +1,96 @@
+diff --git a/src/core/config/settings.py b/src/core/config/settings.py
+index 728b0f6..fc4674d 100644
+--- a/src/core/config/settings.py
++++ b/src/core/config/settings.py
+@@ -22,6 +22,9 @@ class Settings(BaseSettings):
+     elasticsearch_api_key: str | None = None
+     # Case write işlemleri için ayrı (yüksek yetkili) API key
+     elasticsearch_case_api_key: str | None = None
++    # Case write işlemleri için named user (restricted index yazımı) — basic auth
++    elasticsearch_case_username: str | None = None
++    elasticsearch_case_password: str | None = None
+     # Case oluşturulurken created_by.profile_uid olarak yazılan kullanıcı profil UID'si
+     elasticsearch_profile_uid: str | None = None
+ 
+diff --git a/src/integrations/external/cache.py b/src/integrations/external/cache.py
+index faa7c1f..512ec24 100644
+--- a/src/integrations/external/cache.py
++++ b/src/integrations/external/cache.py
+@@ -58,8 +58,10 @@ class RedisCache:
+         try:
+             value: dict[str, Any] = json.loads(raw)
+         except json.JSONDecodeError as e:
++            self.degraded = True
+             structlog.get_logger().warning("Cache parse failed", key=key, error=str(e))
+             return None
++        self.degraded = False
+         return value
+ 
+     async def set(self, key: str, value: dict[str, Any]) -> bool:
+diff --git a/src/integrations/external/enrichment.py b/src/integrations/external/enrichment.py
+index 196e337..c68d411 100644
+--- a/src/integrations/external/enrichment.py
++++ b/src/integrations/external/enrichment.py
+@@ -111,9 +111,10 @@ class EnrichmentService:
+             await self.cache.set(key, result)
+         else:
+             log.debug("Enrichment result not cached (source error)", ioc_value=ioc_value)
+-        logged = self.cache.client is None or self.cache.degraded
+-        result["degraded"] = logged
+-        if logged:
++        # Hit ve miss yolları aynı degraded kaynağını kullanır (self.cache.degraded).
++        degraded = self.cache.degraded
++        result["degraded"] = degraded
++        if degraded:
+             log.warning("Enrichment completed in degraded mode (cache unavailable)", ioc_value=ioc_value)
+         log.info("Enrichment completed", ioc_value=ioc_value, verdict=result["verdict"])
+         return result
+diff --git a/tests/integrations/external/conftest.py b/tests/integrations/external/conftest.py
+index e68afca..c4ec7ff 100644
+--- a/tests/integrations/external/conftest.py
++++ b/tests/integrations/external/conftest.py
+@@ -8,6 +8,8 @@ from src.core.config.settings import Settings
+ @pytest.fixture
+ def settings() -> Settings:
+     return Settings(
++        # Geliştiricinin yerel .env'inden bağımsız ol (orada farklı alanlar olabilir).
++        _env_file=None,
+         virustotal_api_key="vt-test-key",
+         abuseipdb_api_key="aipdb-test-key",
+         greynoise_api_key="gn-test-key",
+diff --git a/tests/integrations/external/test_enrichment.py b/tests/integrations/external/test_enrichment.py
+index 4a177b8..bead027 100644
+--- a/tests/integrations/external/test_enrichment.py
++++ b/tests/integrations/external/test_enrichment.py
+@@ -98,6 +98,31 @@ async def test_cache_hit_skips_http(settings: Settings):
+     mock_redis.get.assert_awaited_once_with("enrichment:ip:8.8.8.8")
+ 
+ 
++async def test_cache_hit_resets_degraded_flag(settings: Settings):
++    """Önceki bir cache hatası degraded=True yapsa bile başarılı bir get
++    (cache hit) bayrağı temizlemeli — hit/miss tutarlılığı (Yorum 4)."""
++    service = EnrichmentService(settings)
++    service.cache.degraded = True  # prior cache failure
++
++    payload = {
++        "ioc_type": "ip",
++        "ioc_value": "8.8.8.8",
++        "verdict": "benign",
++        "virustotal": None,
++        "abuseipdb": None,
++        "greynoise": None,
++    }
++    mock_redis = AsyncMock()
++    mock_redis.get.return_value = json.dumps(payload)
++    service.cache.client = mock_redis
++
++    result = await service.enrich_ip("8.8.8.8")
++    await service.close()
++
++    assert result["cached"] is True
++    assert result["degraded"] is False  # successful get clears the degraded flag
++
++
+ async def test_rate_limit_gate_yields_unknown_verdict(settings: Settings):
+     service = EnrichmentService(settings)
+ 

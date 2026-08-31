@@ -1,7 +1,7 @@
 """Case Provider: Case CRUD operations on Elasticsearch."""
 
 from abc import ABC, abstractmethod
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -93,7 +93,7 @@ class ElasticsearchCaseProvider(CaseProvider):
         if not author:
             raise ValueError("create_case requires an explicit 'author' — silent attribution is not allowed")
 
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
 
         # references: alert connections (if any)
         references = []
@@ -154,7 +154,7 @@ class ElasticsearchCaseProvider(CaseProvider):
             
         # Update the status
         case["cases"]["status"] = status
-        case["cases"]["updated_at"] = datetime.now(timezone.utc).isoformat()
+        case["cases"]["updated_at"] = datetime.now(UTC).isoformat()
 
         now_iso = case["cases"]["updated_at"]
         if status == 10 and not case["cases"].get("in_progress_at"):
@@ -171,7 +171,7 @@ class ElasticsearchCaseProvider(CaseProvider):
         return True
 
     async def add_comment(self, case_id: str, comment: str, author: str) -> bool:
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
 
         document = {
             "case": {"id": case_id},

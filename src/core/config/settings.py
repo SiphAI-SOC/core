@@ -1,5 +1,6 @@
-from pydantic_settings import BaseSettings, SettingsConfigDict
 from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # pydantic_settings.BaseSettings: .env dosyasındaki değişkenleri okuyup python class'a çevirir.
 # functools.lru_cache : İlk çağrıda .env okunur, sonraki çağrılarda cache'den döner. 
