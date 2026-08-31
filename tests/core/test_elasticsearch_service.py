@@ -7,6 +7,7 @@ from src.core.config.settings import Settings
 @pytest.fixture
 def mock_settings():
     return Settings(
+        _env_file=None,  # isolate from the developer's .env (see TESTING.md)
         elasticsearch_host="http://localhost:9200",
         elasticsearch_username="elastic",
         elasticsearch_password="changeme",
