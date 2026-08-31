@@ -98,6 +98,31 @@ async def test_cache_hit_skips_http(settings: Settings):
     mock_redis.get.assert_awaited_once_with("enrichment:ip:8.8.8.8")
 
 
+async def test_cache_hit_resets_degraded_flag(settings: Settings):
+    """Önceki bir cache hatası degraded=True yapsa bile başarılı bir get
+    (cache hit) bayrağı temizlemeli — hit/miss tutarlılığı (Yorum 4)."""
+    service = EnrichmentService(settings)
+    service.cache.degraded = True  # prior cache failure
+
+    payload = {
+        "ioc_type": "ip",
+        "ioc_value": "8.8.8.8",
+        "verdict": "benign",
+        "virustotal": None,
+        "abuseipdb": None,
+        "greynoise": None,
+    }
+    mock_redis = AsyncMock()
+    mock_redis.get.return_value = json.dumps(payload)
+    service.cache.client = mock_redis
+
+    result = await service.enrich_ip("8.8.8.8")
+    await service.close()
+
+    assert result["cached"] is True
+    assert result["degraded"] is False  # successful get clears the degraded flag
+
+
 async def test_rate_limit_gate_yields_unknown_verdict(settings: Settings):
     service = EnrichmentService(settings)
 

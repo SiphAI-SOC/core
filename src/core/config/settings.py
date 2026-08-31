@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     elasticsearch_api_key: str | None = None
     # Case write işlemleri için ayrı (yüksek yetkili) API key
     elasticsearch_case_api_key: str | None = None
+    # Case write işlemleri için named user (restricted index yazımı) — basic auth
+    elasticsearch_case_username: str | None = None
+    elasticsearch_case_password: str | None = None
     # Case oluşturulurken created_by.profile_uid olarak yazılan kullanıcı profil UID'si
     elasticsearch_profile_uid: str | None = None
 

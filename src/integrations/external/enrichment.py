@@ -111,9 +111,10 @@ class EnrichmentService:
             await self.cache.set(key, result)
         else:
             log.debug("Enrichment result not cached (source error)", ioc_value=ioc_value)
-        logged = self.cache.client is None or self.cache.degraded
-        result["degraded"] = logged
-        if logged:
+        # Hit ve miss yolları aynı degraded kaynağını kullanır (self.cache.degraded).
+        degraded = self.cache.degraded
+        result["degraded"] = degraded
+        if degraded:
             log.warning("Enrichment completed in degraded mode (cache unavailable)", ioc_value=ioc_value)
         log.info("Enrichment completed", ioc_value=ioc_value, verdict=result["verdict"])
         return result

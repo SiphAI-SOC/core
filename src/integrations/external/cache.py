@@ -58,8 +58,10 @@ class RedisCache:
         try:
             value: dict[str, Any] = json.loads(raw)
         except json.JSONDecodeError as e:
+            self.degraded = True
             structlog.get_logger().warning("Cache parse failed", key=key, error=str(e))
             return None
+        self.degraded = False
         return value
 
     async def set(self, key: str, value: dict[str, Any]) -> bool:
