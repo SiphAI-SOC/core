@@ -1,12 +1,21 @@
+"""Unit tests for src/integrations/elasticsearch/service.py (case-api branch).
+
+The Elasticsearch client is mocked (AsyncMock); no real cluster is needed.
+Settings is built with `_env_file=None` so the developer's local .env does not
+interfere (see TESTING.md fixture guidance).
+"""
+
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from elasticsearch import AsyncElasticsearch, NotFoundError
 
 from src.core.config.settings import Settings
 from src.integrations.elasticsearch.service import ElasticsearchService
 
 
 @pytest.fixture
-def mock_settings():
+def settings() -> Settings:
     return Settings(
         _env_file=None,  # isolate from the developer's .env (see TESTING.md)
         elasticsearch_host="http://localhost:9200",
@@ -16,85 +25,249 @@ def mock_settings():
 
 
 @pytest.fixture
-def es_service(mock_settings):
-    return ElasticsearchService(mock_settings)
+def es(settings) -> ElasticsearchService:
+    return ElasticsearchService(settings)
 
 
-@pytest.mark.asyncio
-async def test_connect_success(es_service):
-    # TODO: AsyncMock ile client.info() mock'la
-    # TODO: es_service.connect() çağır
-    # TODO: client'in oluşturulduğunu doğrula
-    pass
+# --- _build_client ------------------------------------------------------------
 
 
-@pytest.mark.asyncio
-async def test_connect_failure(es_service):
-    # TODO: AsyncMock ile ConnectionError fırlat
-    # TODO: es_service.connect() çağır
-    # TODO: Hata fırlatıldığını doğrula
-    pass
+def test_build_client_uses_basic_auth_fallback(es):
+    assert isinstance(es._build_client(), AsyncElasticsearch)
 
 
-@pytest.mark.asyncio
-async def test_health_check_connected(es_service):
-    # TODO: client.cluster.health() mock'la
-    # TODO: es_service.health_check() çağır
-    # TODO: status, number_of_nodes, active_shards döndüğünü doğrula
-    pass
+@patch("src.integrations.elasticsearch.service.AsyncElasticsearch")
+def test_build_client_api_key_takes_precedence(mock_client_cls: MagicMock):
+    es = ElasticsearchService(Settings(_env_file=None, elasticsearch_host="h"))
+    es._build_client(api_key="explicit-key")
+    _, kwargs = mock_client_cls.call_args
+    assert kwargs["api_key"] == "explicit-key"
 
 
-@pytest.mark.asyncio
-async def test_health_check_disconnected(es_service):
-    # TODO: client None iken health_check çağır
-    # TODO: {"status": "disconnected"} döndüğünü doğrula
-    pass
+@patch("src.integrations.elasticsearch.service.AsyncElasticsearch")
+def test_build_client_explicit_basic_auth_wins(mock_client_cls: MagicMock):
+    es = ElasticsearchService(Settings(_env_file=None, elasticsearch_host="h"))
+    es._build_client(api_key="k", basic_auth=("u", "p"))
+    _, kwargs = mock_client_cls.call_args
+    assert kwargs["basic_auth"] == ("u", "p")  # basic_auth beats api_key
+    assert "api_key" not in kwargs
 
 
-@pytest.mark.asyncio
-async def test_search_alerts_with_filters(es_service):
-    # TODO: client.search() mock'la
-    # TODO: es_service.search_alerts(severity="high", status="new") çağır
-    # TODO: Doğru query parametreleriyle çağrıldığını doğrula
-    # TODO: alerts, total, page, page_size döndüğünü doğrula
-    pass
+@patch("src.integrations.elasticsearch.service.AsyncElasticsearch")
+def test_build_client_falls_back_to_settings_api_key(mock_client_cls: MagicMock):
+    es = ElasticsearchService(
+        Settings(_env_file=None, elasticsearch_host="h", elasticsearch_api_key="settings-key")
+    )
+    es._build_client()
+    _, kwargs = mock_client_cls.call_args
+    assert kwargs["api_key"] == "settings-key"
 
 
-@pytest.mark.asyncio
-async def test_get_alert_by_id(es_service):
-    # TODO: client.get() mock'la
-    # TODO: es_service.get_alert_by_id("test-id") çağır
-    # TODO: _source + _id birleşmiş alert döndüğünü doğrula
-    pass
+@patch("src.integrations.elasticsearch.service.AsyncElasticsearch")
+def test_build_client_normalizes_empty_api_key(mock_client_cls: MagicMock):
+    es = ElasticsearchService(
+        Settings(_env_file=None, elasticsearch_host="h", elasticsearch_api_key="", elasticsearch_username="u")
+    )
+    es._build_client()
+    _, kwargs = mock_client_cls.call_args
+    assert "api_key" not in kwargs
+    assert kwargs["basic_auth"] == ("u", "changeme")
 
 
-@pytest.mark.asyncio
-async def test_get_alert_by_id_not_found(es_service):
-    # TODO: client.get() Exception fırlatsın
-    # TODO: es_service.get_alert_by_id("nonexistent") çağır
-    # TODO: None döndüğünü doğrula
-    pass
+# --- case_client property -----------------------------------------------------
 
 
-@pytest.mark.asyncio
-async def test_update_alert_status(es_service):
-    # TODO: client.update() mock'la
-    # TODO: es_service.update_alert_status("id", "resolved", "comment") çağır
-    # TODO: True döndüğünü doğrula
-    pass
+def test_case_client_returns_main_when_no_creds(es):
+    assert es.case_client is es.client
 
 
-@pytest.mark.asyncio
-async def test_add_alert_tags(es_service):
-    # TODO: client.update() mock'la
-    # TODO: es_service.add_alert_tags("id", ["tag1", "tag2"]) çağır
-    # TODO: True döndüğünü doğrula
-    pass
+@patch("src.integrations.elasticsearch.service.ElasticsearchService._build_client")
+def test_case_client_builds_separate_when_creds(mock_build: MagicMock, es):
+    es.settings.elasticsearch_case_username = "case-writer"
+    es.settings.elasticsearch_case_password = "secret"
+    separate = AsyncMock()
+    mock_build.return_value = separate
+    assert es.case_client is separate
+    mock_build.assert_called_once_with(basic_auth=("case-writer", "secret"))
 
 
-@pytest.mark.asyncio
-async def test_close(es_service):
-    # TODO: client mock'la
-    # TODO: es_service.close() çağır
-    # TODO: client.close() çağrıldığını doğrula
-    pass
+# --- connect / close / health_check ------------------------------------------
+
+
+async def test_connect_success(es):
+    es.client = None
+    built = AsyncMock()
+    built.info = AsyncMock(return_value={"version": {"number": "9.5.0"}})
+    with patch.object(es, "_build_client", return_value=built):
+        await es.connect()
+    built.info.assert_awaited_once()
+    assert es.client is built
+
+
+async def test_connect_failure_raises(es):
+    async def boom():
+        raise ConnectionError("down")
+
+    built = AsyncMock()
+    built.info = AsyncMock(side_effect=boom)
+    with patch.object(es, "_build_client", return_value=built), pytest.raises(ConnectionError):
+        await es.connect()
+
+
+async def test_close(es):
+    client = AsyncMock()
+    es.client = client
+    await es.close()
+    client.close.assert_awaited_once()
+    assert es.client is None
+
+
+async def test_close_noop_when_no_client(es):
+    es.client = None
+    await es.close()  # must not raise
+
+
+async def test_health_check_disconnected(es):
+    es.client = None
+    assert await es.health_check() == {"status": "disconnected"}
+
+
+async def test_health_check_connected(es):
+    es.client = AsyncMock()
+    es.client.cluster.health = AsyncMock(return_value={"status": "yellow", "number_of_nodes": 1, "active_shards": 1})
+    assert await es.health_check() == {"status": "yellow", "number_of_nodes": 1, "active_shards": 1}
+
+
+async def test_health_check_error(es):
+    es.client = AsyncMock()
+
+    async def boom():
+        raise ConnectionError("x")
+
+    es.client.cluster.health = AsyncMock(side_effect=boom)
+    result = await es.health_check()
+    assert result["status"] == "error"
+    assert "x" in result["error"]
+
+
+# --- _resolve_concrete_index --------------------------------------------------
+
+
+async def test_resolve_concrete_index_returns_index(es):
+    es.client = AsyncMock()
+    es.client.search = AsyncMock(return_value={"hits": {"hits": [{"_index": ".alerts-7.1-2026"}]}})
+    assert await es._resolve_concrete_index("a1") == ".alerts-7.1-2026"
+
+
+async def test_resolve_concrete_index_not_found(es):
+    es.client = AsyncMock()
+    es.client.search = AsyncMock(return_value={"hits": {"hits": []}})
+    assert await es._resolve_concrete_index("nope") is None
+
+
+async def test_resolve_concrete_index_error(es):
+    es.client = AsyncMock()
+
+    async def boom():
+        raise ConnectionError("x")
+
+    es.client.search = AsyncMock(side_effect=boom)
+    assert await es._resolve_concrete_index("a1") is None
+
+
+# --- get_alert_fields ---------------------------------------------------------
+
+
+async def test_get_alert_fields_returns_source_with_id(es):
+    es.client = AsyncMock()
+    es.client.search = AsyncMock(return_value={"hits": {"hits": [{"_source": {"title": "t"}, "_id": "a1"}]}})
+    assert await es.get_alert_fields("a1") == {"title": "t", "_id": "a1"}
+
+
+async def test_get_alert_fields_missing_returns_none(es):
+    es.client = AsyncMock()
+    es.client.search = AsyncMock(return_value={"hits": {"hits": []}})
+    assert await es.get_alert_fields("a1") is None
+
+
+async def test_get_alert_fields_error_returns_none(es):
+    es.client = AsyncMock()
+
+    async def boom():
+        raise ConnectionError("x")
+
+    es.client.search = AsyncMock(side_effect=boom)
+    assert await es.get_alert_fields("a1") is None
+
+
+# --- update_alert_status ------------------------------------------------------
+
+
+async def test_update_alert_status_invalid_status(es):
+    es.client = AsyncMock()
+    assert await es.update_alert_status("a1", "bogus") is False
+    es.client.update.assert_not_called()
+
+
+async def test_update_alert_status_success(es):
+    es.client = AsyncMock()
+    es.client.search = AsyncMock(return_value={"hits": {"hits": [{"_index": ".alerts-x"}]}})
+    es.client.update = AsyncMock(return_value={})
+    assert await es.update_alert_status("a1", "resolved", comment="ok") is True
+    es.client.update.assert_awaited_once()
+    _, kwargs = es.client.update.call_args
+    assert kwargs["refresh"] == "wait_for"
+    assert kwargs["index"] == ".alerts-x"
+
+
+async def test_update_alert_status_not_found(es):
+    es.client = AsyncMock()
+    es.client.search = AsyncMock(return_value={"hits": {"hits": []}})
+    assert await es.update_alert_status("a1", "resolved") is False
+
+
+async def test_update_alert_status_not_found_error(es):
+    es.client = AsyncMock()
+    es.client.search = AsyncMock(return_value={"hits": {"hits": [{"_index": ".alerts-x"}]}})
+    es.client.update = AsyncMock(side_effect=NotFoundError("missing", meta={}, body={}))
+    assert await es.update_alert_status("a1", "resolved") is False
+
+
+async def test_update_alert_status_generic_error(es):
+    es.client = AsyncMock()
+    es.client.search = AsyncMock(return_value={"hits": {"hits": [{"_index": ".alerts-x"}]}})
+    es.client.update = AsyncMock(side_effect=RuntimeError("boom"))
+    assert await es.update_alert_status("a1", "resolved") is False
+
+
+# --- add_alert_tags -----------------------------------------------------------
+
+
+async def test_add_alert_tags_empty_is_noop(es):
+    es.client = AsyncMock()
+    assert await es.add_alert_tags("a1", []) is True
+    es.client.update.assert_not_called()
+
+
+async def test_add_alert_tags_success(es):
+    es.client = AsyncMock()
+    es.client.search = AsyncMock(return_value={"hits": {"hits": [{"_index": ".alerts-x"}]}})
+    es.client.update = AsyncMock(return_value={})
+    assert await es.add_alert_tags("a1", ["l1", "l2"]) is True
+    es.client.update.assert_awaited_once()
+    _, kwargs = es.client.update.call_args
+    assert kwargs["refresh"] == "wait_for"
+    assert "script" in kwargs
+
+
+async def test_add_alert_tags_not_found(es):
+    es.client = AsyncMock()
+    es.client.search = AsyncMock(return_value={"hits": {"hits": []}})
+    assert await es.add_alert_tags("a1", ["x"]) is False
+
+
+async def test_add_alert_tags_generic_error(es):
+    es.client = AsyncMock()
+    es.client.search = AsyncMock(return_value={"hits": {"hits": [{"_index": ".alerts-x"}]}})
+    es.client.update = AsyncMock(side_effect=RuntimeError("boom"))
+    assert await es.add_alert_tags("a1", ["x"]) is False
