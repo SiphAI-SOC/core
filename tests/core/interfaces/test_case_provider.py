@@ -128,8 +128,7 @@ class TestGetCase:
 class TestUpdateCaseStatus:
     async def test_updates_status_and_sets_updated_at(self, provider, es_service):
         source = {"type": "cases", "cases": {"status": 0}}
-        es_service.client.get.return_value = {"_source": source}
-
+        es_service.client.get.return_value = {"_source": source, "_seq_no": 5, "_primary_term": 1}
         result = await provider.update_case_status("c-1", status=20)
 
         assert result is True
@@ -143,8 +142,7 @@ class TestUpdateCaseStatus:
 
     async def test_first_transition_to_in_progress_stamps_time(self, provider, es_service):
         source = {"type": "cases", "cases": {"status": 0}}  # in_progress_at henüz yok
-        es_service.client.get.return_value = {"_source": source}
-
+        es_service.client.get.return_value = {"_source": source, "_seq_no": 5, "_primary_term": 1}
         await provider.update_case_status("c-1", status=10)
 
         _, kwargs = es_service.client.update.call_args
@@ -157,7 +155,7 @@ class TestUpdateCaseStatus:
         # Kapalı case yeniden açılıp tekrar in-progress'a alınıyor:
         # write-once semantiği yüzünden ORİJİNAL damga korunmalı.
         source = {"type": "cases", "cases": {"status": 20, "in_progress_at": original}}
-        es_service.client.get.return_value = {"_source": source}
+        es_service.client.get.return_value = {"_source": source, "_seq_no": 5, "_primary_term": 1}
 
         await provider.update_case_status("c-1", status=10)
 
@@ -166,7 +164,7 @@ class TestUpdateCaseStatus:
 
     async def test_other_statuses_never_write_in_progress_at(self, provider, es_service):
         source = {"type": "cases", "cases": {"status": 10}}
-        es_service.client.get.return_value = {"_source": source}
+        es_service.client.get.return_value = {"_source": source, "_seq_no": 5, "_primary_term": 1}
 
         await provider.update_case_status("c-1", status=20)  # kapatma
 
@@ -348,3 +346,20 @@ class TestClientProperty:
     async def test_close_without_client_access_is_a_safe_noop(self, provider, es_service):
         await provider.close()  # hiç ayrı client kurulmadan kapanış
         es_service.client.close.assert_not_called()  # ana cliente asla dokunulmaz
+
+    async def test_conflict_retries_then_succeeds(self, provider, es_service):
+        es_service.client.get.return_value = {"_source": {"cases": {"status": 0}}, "_seq_no": 5, "_primary_term": 1}
+        es_service.client.update = AsyncMock(
+            side_effect=[conflict_error(), {"result": "updated"}]
+        )
+        result = await provider.update_case_status("c-1", status=10)
+        assert result is True
+        assert es_service.client.update.await_count == 2
+
+
+    async def test_persistent_conflict_raises(self, provider, es_service):
+        es_service.client.get.return_value = {"_source": {"cases": {"status": 0}}, "_seq_no": 5, "_primary_term": 1}
+        es_service.client.update = AsyncMock(side_effect=conflict_error())
+        with pytest.raises(RuntimeError):
+            await provider.update_case_status("c-1", status=10)
+        assert es_service.client.update.await_count == ElasticsearchCaseProvider.MAX_COUNTER_ATTEMPTS

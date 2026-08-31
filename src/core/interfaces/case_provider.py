@@ -143,30 +143,36 @@ class ElasticsearchCaseProvider(CaseProvider):
             return None
 
     async def update_case_status(self, case_id: str, status: int) -> bool:
-        # Fetch the existing case
-        try:
-            response = await self.client.get(index=CASE_INDEX, id=case_id)
-            case = response["_source"]  # assigned to variable.
-        except NotFoundError:
-            return False
-            
-        # Update the status
-        case["cases"]["status"] = status
-        case["cases"]["updated_at"] = datetime.now(UTC).isoformat()
+        for _attempt in range(self.MAX_COUNTER_ATTEMPTS):
+            try:
+                response = await self.client.get(index=CASE_INDEX, id=case_id)
+            except NotFoundError:
+                return False
 
-        now_iso = case["cases"]["updated_at"]
-        if status == 10 and not case["cases"].get("in_progress_at"):
-            case["cases"]["in_progress_at"] = now_iso
+            case = response["_source"]
+            case["cases"]["status"] = status
+            case["cases"]["updated_at"] = datetime.now(UTC).isoformat()
+            now_iso = case["cases"]["updated_at"]
+            if status == 10 and not case["cases"].get("in_progress_at"):
+                case["cases"]["in_progress_at"] = now_iso
 
+            try:
+                await self.client.update(
+                    index=CASE_INDEX,
+                    id=case_id,
+                    doc=case,
+                    if_seq_no=response["_seq_no"],            # OCC guard
+                    if_primary_term=response["_primary_term"],  # OCC guard
+                    refresh="wait_for",
+                )
+                return True
+            except ConflictError:
+                continue                                      # taze oku, yeniden dene
 
-        # Update the document in Elasticsearch
-        await self.client.update(
-            index=CASE_INDEX,
-            id=case_id,
-            doc=case,
-            refresh="wait_for",
+        raise RuntimeError(
+            f"update_case_status: could not update after {self.MAX_COUNTER_ATTEMPTS} "
+            f"attempts (persistent concurrent modification)"
         )
-        return True
 
     async def add_comment(self, case_id: str, comment: str, author: str) -> bool:
         if not author:
