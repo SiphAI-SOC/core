@@ -195,7 +195,7 @@ tests/
 
 | Görev | Kim | Öncelik |
 |-------|-----|---------
-| `src/core/logging.py` oluştur (JSON/console renderer, level Settings'ten) | | HIGH
+| `src/core/logging_config.py` oluştur (JSON/console renderer, level Settings'ten) | | HIGH
 | Mevcut servis logger'larını merkezi config'e geçir | | HIGH
 | Global/standart structured-log hata yakalama davranışı | | MEDIUM
 | Log formatının her modülde JSON & tutarlı olması | | MEDIUM
