@@ -16,7 +16,7 @@ import os
 import pytest
 
 from src.core.config.settings import Settings
-from src.core.logging import setup_logging
+from src.core.logging_config import setup_logging
 from src.integrations.elasticsearch.service import ElasticsearchService
 
 pytestmark = [

@@ -1,10 +1,37 @@
 """Centralized structlog logging configuration."""
 
 import logging
+from collections.abc import MutableMapping
+from typing import Any
 
 import structlog
 
 from src.core.config.settings import Settings
+
+# Event dict keys whose values may contain credentials; masked before rendering.
+_CENSOR_MARKERS = (
+    "password",
+    "secret",
+    "token",
+    "api_key",
+    "apikey",
+    "authorization",
+    "credential",
+)
+
+
+def _censor_sensitive(
+    logger: Any, method_name: str, event_dict: MutableMapping[str, Any]
+) -> MutableMapping[str, Any]:
+    """Mask sensitive values (password/api_key/token/secret/...) with '***'.
+
+    Cheap insurance now that all logs are centralized — a stray credential in a
+    log field never reaches the output. Runs before the renderer.
+    """
+    for key in list(event_dict):
+        if any(marker in key.lower() for marker in _CENSOR_MARKERS):
+            event_dict[key] = "***"
+    return event_dict
 
 
 def _base_processors() -> list[structlog.types.Processor]:
@@ -47,7 +74,7 @@ def setup_logging(settings: Settings) -> None:
             "(expected DEBUG/INFO/WARNING/ERROR/CRITICAL)"
         )
     structlog.configure(
-        processors=[*_base_processors(), _renderer(settings)],
+        processors=[*_base_processors(), _censor_sensitive, _renderer(settings)],
         wrapper_class=structlog.make_filtering_bound_logger(level_map[level_name]),
         # Default logger factory (PrintLoggerFactory) writes one line per record
         # to stdout, producing JSON Lines.

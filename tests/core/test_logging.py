@@ -1,4 +1,4 @@
-"""Unit tests for src/core/logging.py.
+"""Unit tests for src/core/logging_config.py.
 
 Validates renderer selection, level filtering, contextvars and consistent JSON output.
 Does not touch cluster/external APIs — purely unit tests.
@@ -14,7 +14,7 @@ from structlog.dev import ConsoleRenderer
 from structlog.processors import JSONRenderer
 
 from src.core.config.settings import Settings
-from src.core.logging import _renderer, setup_logging
+from src.core.logging_config import _censor_sensitive, _renderer, setup_logging
 
 
 @pytest.fixture(autouse=True)
@@ -144,3 +144,24 @@ def test_setup_logging_normalizes_alias_and_case(capsys: pytest.CaptureFixture[s
 def test_renderer_rejects_unknown_log_format() -> None:
     with pytest.raises(ValueError, match="invalid log_format"):
         _renderer(settings(log_format="jsonn"))
+
+
+# --- Sensitive-value censorship -----------------------------------------------
+
+
+def test_censor_masks_sensitive_keys() -> None:
+    event = {"event": "x", "password": "hunter2", "api_key": "abc", "token": "t", "secret": "s", "safe": "ok"}
+    out = _censor_sensitive(None, "info", event)
+    assert out["password"] == "***"
+    assert out["api_key"] == "***"
+    assert out["token"] == "***"
+    assert out["secret"] == "***"
+    assert out["safe"] == "ok"
+
+
+def test_censor_runs_in_pipeline(capsys: pytest.CaptureFixture[str]) -> None:
+    setup_logging(settings(debug=False))
+    structlog.get_logger().info("connect", password="hunter2", host="es")
+    record = captured(capsys)[0]
+    assert record["password"] == "***"
+    assert record["host"] == "es"
