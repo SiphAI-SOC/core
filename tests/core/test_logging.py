@@ -163,5 +163,6 @@ def test_censor_runs_in_pipeline(capsys: pytest.CaptureFixture[str]) -> None:
     setup_logging(settings(debug=False))
     structlog.get_logger().info("connect", password="hunter2", host="es")
     record = captured(capsys)[0]
+    print(f"censored log: {record}")  # pytest -s ile görünür
     assert record["password"] == "***"
     assert record["host"] == "es"
