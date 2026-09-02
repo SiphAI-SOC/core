@@ -208,7 +208,7 @@ class TestAddComment:
         assert doc["case"] == {"id": "c-1"}
         assert doc["attachment"]["comment"] == "analiz eklendi"
         assert doc["attachment"]["type"] == "comment"
-        uuid.UUID(doc["attachment"]["attachment_id"])  # geçerli UUID v4
+        uuid.UUID(doc["attachment"]["attachment_id"])  # deterministic id (valid hex → UUID-format)
         assert doc["created_by"] == {"username": "senanur"}
         assert doc["space_id"] == "default"
         assert index_kwargs["refresh"] == "wait_for"  # yorum yazdı-yanıt-döndü anında okunur
@@ -276,16 +276,26 @@ class TestAddComment:
         es_service.client.index.assert_not_called()
         es_service.client.update.assert_not_called()
 
-    async def test_attachment_ids_are_unique_per_call(self, provider):
+    async def test_attachment_ids_are_unique_per_call(self, provider, es_service):
+        es_service.client.get.return_value = {
+            "_source": {"type": "cases", "cases": {"total_comments": 0}},
+            "_seq_no": 1,
+            "_primary_term": 1,
+        }
         await provider.add_comment("c-1", "bir", author="a")
         first = es_attachment_id(provider)
         await provider.add_comment("c-1", "iki", author="a")
         second = es_attachment_id(provider)
         assert first != second
 
-    async def test_retry_uses_same_attachment_id(self, provider):
+    async def test_retry_uses_same_attachment_id(self, provider, es_service):
         # Same logical comment (case+comment+author) -> deterministic id, so a
         # caller-retry overwrites instead of creating a duplicate attachment.
+        es_service.client.get.return_value = {
+            "_source": {"type": "cases", "cases": {"total_comments": 0}},
+            "_seq_no": 1,
+            "_primary_term": 1,
+        }
         await provider.add_comment("c-1", "aynı", author="a")
         first = es_attachment_id(provider)
         await provider.add_comment("c-1", "aynı", author="a")
