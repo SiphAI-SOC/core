@@ -179,6 +179,12 @@ class TestUpdateCaseStatus:
         assert result is False
         es_service.client.update.assert_not_called()
 
+    async def test_invalid_status_raises_before_any_read(self, provider, es_service):
+        with pytest.raises(ValueError, match="invalid case status"):
+            await provider.update_case_status("c-1", status=999)
+        es_service.client.get.assert_not_called()
+        es_service.client.update.assert_not_called()
+
 
 class TestAddComment:
     async def test_writes_attachment_and_increments_counter(self, provider, es_service):

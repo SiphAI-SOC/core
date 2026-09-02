@@ -11,6 +11,7 @@ import structlog
 from elasticsearch import AsyncElasticsearch, ConflictError
 from elasticsearch.exceptions import NotFoundError
 
+from src.core.models.schemas import ES_TO_CASE_STATUS
 from src.integrations.elasticsearch.service import ElasticsearchService
 
 # Index where Kibana cases are written
@@ -145,6 +146,9 @@ class ElasticsearchCaseProvider(CaseProvider):
             return None
 
     async def update_case_status(self, case_id: str, status: int) -> bool:
+        if status not in ES_TO_CASE_STATUS:
+            raise ValueError(f"invalid case status: {status!r} (expected one of {sorted(ES_TO_CASE_STATUS)})")
+
         for _attempt in range(self.MAX_COUNTER_ATTEMPTS):
             try:
                 response = await self.client.get(index=CASE_INDEX, id=case_id)
