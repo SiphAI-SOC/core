@@ -275,6 +275,15 @@ class TestAddComment:
         second = es_attachment_id(provider)
         assert first != second
 
+    async def test_retry_uses_same_attachment_id(self, provider):
+        # Same logical comment (case+comment+author) -> deterministic id, so a
+        # caller-retry overwrites instead of creating a duplicate attachment.
+        await provider.add_comment("c-1", "aynı", author="a")
+        first = es_attachment_id(provider)
+        await provider.add_comment("c-1", "aynı", author="a")
+        second = es_attachment_id(provider)
+        assert first == second
+
 
 def es_attachment_id(provider: ElasticsearchCaseProvider) -> str:
     _, kwargs = provider.es.client.index.call_args

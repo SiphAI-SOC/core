@@ -1,5 +1,6 @@
 """Case Provider: Case CRUD operations on Elasticsearch."""
 
+import hashlib
 from abc import ABC, abstractmethod
 from datetime import UTC, datetime
 from typing import Any, ClassVar
@@ -179,7 +180,11 @@ class ElasticsearchCaseProvider(CaseProvider):
         if not author:
             raise ValueError("add_comment requires an explicit 'author' — silent attribution is not allowed")
         now = datetime.now(UTC).isoformat()
-        attachment_id = str(uuid4())  # kept in scope for the desync log below
+        # Deterministic attachment id: a retry of the same logical comment
+        # (same case + comment + author) writes the SAME _id, so ES overwrites
+        # instead of creating a duplicate when the caller retries a
+        # partially-succeeded add_comment.
+        attachment_id = hashlib.sha256(f"{case_id}|{comment}|{author}".encode()).hexdigest()[:32]
 
         document = {
             "case": {"id": case_id},
