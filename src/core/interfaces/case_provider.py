@@ -6,6 +6,7 @@ from typing import Any, ClassVar
 >>>>>>> 8fa0e82 (refactor: API key yaklaşımını named user'a çevir (ES9 restricted index fix))
 from uuid import uuid4
 
+import structlog
 from elasticsearch import AsyncElasticsearch, ConflictError
 from elasticsearch.exceptions import NotFoundError
 
@@ -178,11 +179,12 @@ class ElasticsearchCaseProvider(CaseProvider):
         if not author:
             raise ValueError("add_comment requires an explicit 'author' — silent attribution is not allowed")
         now = datetime.now(UTC).isoformat()
+        attachment_id = str(uuid4())  # kept in scope for the desync log below
 
         document = {
             "case": {"id": case_id},
             "attachment": {
-                "attachment_id": str(uuid4()),
+                "attachment_id": attachment_id,
                 "comment": comment,
                 "type": "comment"
             },
@@ -212,6 +214,17 @@ class ElasticsearchCaseProvider(CaseProvider):
                 return True
             except ConflictError:
                 continue
+
+        # Attachment is already written; the counter could not be incremented.
+        # No cross-document transaction exists, so the count is now out of sync.
+        # Log it loudly for a future reconciliation job (recount total_comments
+        # from .cases-attachments for this case).
+        structlog.get_logger().error(
+            "add_comment_counter_desync",
+            case_id=case_id,
+            attachment_id=attachment_id,
+            attempts=self.MAX_COUNTER_ATTEMPTS,
+        )
         raise RuntimeError(
             f"add_comment: total_comments could not be updated after "
             f"{self.MAX_COUNTER_ATTEMPTS} attempts (persistent concurrent modification)"
