@@ -16,6 +16,7 @@ class ElasticsearchService:
     def __init__(self, settings):
         self.settings = settings 
         self.client: AsyncElasticsearch | None = None
+        self._case_client: AsyncElasticsearch | None = None
 
     def _build_client(
         self,
@@ -59,6 +60,9 @@ class ElasticsearchService:
             await self.client.close()
             structlog.get_logger().info("Elasticsearch connection closed")
             self.client = None
+        if self._case_client is not None:
+            await self._case_client.close()
+            self._case_client = None
 
     async def health_check(self) -> dict:
         if not self.client:
@@ -83,7 +87,9 @@ class ElasticsearchService:
         case_user = self.settings.elasticsearch_case_username
         case_pass = self.settings.elasticsearch_case_password
         if case_user and case_pass:
-            return self._build_client(basic_auth=(case_user, case_pass))
+            if self._case_client is None:
+                self._case_client = self._build_client(basic_auth=(case_user, case_pass))
+            return self._case_client
         return self.client
 
     # search_alerts() ve get_alert_by_id(): src/core/interfaces/alert_provider.py
