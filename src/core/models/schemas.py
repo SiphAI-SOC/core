@@ -5,8 +5,6 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field, model_validator
 
-from pydantic import BaseModel, Field, model_validator
-
 
 # Enums
 class AlertLifecycleStatus(str, Enum):
