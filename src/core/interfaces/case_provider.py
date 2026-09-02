@@ -4,7 +4,6 @@ import hashlib
 from abc import ABC, abstractmethod
 from datetime import UTC, datetime
 from typing import Any, ClassVar
->>>>>>> 8fa0e82 (refactor: API key yaklaşımını named user'a çevir (ES9 restricted index fix))
 from uuid import uuid4
 
 import structlog
