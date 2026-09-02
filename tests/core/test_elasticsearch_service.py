@@ -81,6 +81,17 @@ def test_case_client_returns_main_when_no_creds(es):
     assert es.case_client is es.client
 
 
+@patch("src.integrations.elasticsearch.service.structlog")
+def test_case_client_warns_on_fallback_without_creds(mock_log: MagicMock, es):
+    # First access logs a warning once; the main client is still returned.
+    assert es.case_client is es.client
+    mock_log.get_logger().warning.assert_called_once()
+    assert mock_log.get_logger().warning.call_args.args[0] == "case_client_fallback_to_main_client"
+    # Second access does not spam the log again, and still returns the main client.
+    assert es.case_client is es.client
+    assert mock_log.get_logger().warning.call_count == 1
+
+
 @patch("src.integrations.elasticsearch.service.ElasticsearchService._build_client")
 def test_case_client_builds_separate_when_creds(mock_build: MagicMock, es):
     es.settings.elasticsearch_case_username = "case-writer"

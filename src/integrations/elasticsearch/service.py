@@ -17,6 +17,7 @@ class ElasticsearchService:
         self.settings = settings 
         self.client: AsyncElasticsearch | None = None
         self._case_client: AsyncElasticsearch | None = None
+        self._case_client_fallback_warned: bool = False
 
     def _build_client(
         self,
@@ -81,15 +82,21 @@ class ElasticsearchService:
     @property
     def case_client(self) -> AsyncElasticsearch:
         """Case işlemleri için ayrı client (restricted index yazımı).
-        
+
         ELASTICSEARCH_CASE_USERNAME/PASSWORD tanımlıysa onları kullanır;
-        değilse ana client'a döner."""
+        değilse ana client'a döner (case yazımı büyük olasılıkla 403 alır)."""
         case_user = self.settings.elasticsearch_case_username
         case_pass = self.settings.elasticsearch_case_password
         if case_user and case_pass:
             if self._case_client is None:
                 self._case_client = self._build_client(basic_auth=(case_user, case_pass))
             return self._case_client
+        if not self._case_client_fallback_warned:
+            structlog.get_logger().warning(
+                "case_client_fallback_to_main_client",
+                hint="ELASTICSEARCH_CASE_USERNAME/PASSWORD not set; case writes may fail with 403",
+            )
+            self._case_client_fallback_warned = True
         return self.client
 
     # search_alerts() ve get_alert_by_id(): src/core/interfaces/alert_provider.py
