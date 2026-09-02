@@ -160,7 +160,9 @@ class TestUpdateCaseStatus:
         await provider.update_case_status("c-1", status=10)
 
         _, kwargs = es_service.client.update.call_args
-        assert kwargs["doc"]["cases"]["in_progress_at"] == original  # ezilmedi
+        # write-once: original in_progress_at korunmalı → partial doc onu İÇERMEZ
+        assert "in_progress_at" not in kwargs["doc"]["cases"]
+        assert kwargs["doc"]["cases"]["status"] == 10
 
     async def test_other_statuses_never_write_in_progress_at(self, provider, es_service):
         source = {"type": "cases", "cases": {"status": 10}}

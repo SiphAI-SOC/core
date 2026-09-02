@@ -156,17 +156,21 @@ class ElasticsearchCaseProvider(CaseProvider):
                 return False
 
             case = response["_source"]
-            case["cases"]["status"] = status
-            case["cases"]["updated_at"] = datetime.now(UTC).isoformat()
-            now_iso = case["cases"]["updated_at"]
-            if status == 10 and not case["cases"].get("in_progress_at"):
-                case["cases"]["in_progress_at"] = now_iso
+            now_iso = datetime.now(UTC).isoformat()
+            cases_update: dict[str, Any] = {
+                "status": status,
+                "updated_at": now_iso,
+            }
+            # write-once: stamp in_progress_at only on the first transition;
+            # the existing value (if any) is read from the fetched source.
+            if status == 10 and not ((case.get("cases") or {}).get("in_progress_at")):
+                cases_update["in_progress_at"] = now_iso
 
             try:
                 await self.client.update(
                     index=CASE_INDEX,
                     id=case_id,
-                    doc=case,
+                    doc={"cases": cases_update},  # partial — only changed fields
                     if_seq_no=response["_seq_no"],            # OCC guard
                     if_primary_term=response["_primary_term"],  # OCC guard
                     refresh="wait_for",
