@@ -269,14 +269,20 @@ class ElasticsearchService:
         seq_no = get_response["_seq_no"]
         primary_term = get_response["_primary_term"]
 
-        existing = set(source.get(TAGS_FIELD, []) or [])
-        merged = sorted(existing | set(tags))
+        existing_list = list(source.get(TAGS_FIELD) or [])
+        existing_set = set(existing_list)
 
-        if not set(tags) - existing:
+        new_tags: list[str] = []
+        for tag in tags:
+            if tag not in existing_set:
+                existing_set.add(tag)
+                new_tags.append(tag)
+
+        if not new_tags:
             structlog.get_logger().info("add_alert_tags_noop", alert_id=alert_id, reason="duplicate")
             return
 
-        source[TAGS_FIELD] = merged
+        source[TAGS_FIELD] = existing_list + new_tags
 
         await self.client.index(
             index=concrete_index,
