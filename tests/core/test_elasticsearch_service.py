@@ -7,11 +7,26 @@ interfere (see TESTING.md fixture guidance).
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from unittest.mock import AsyncMock
+
 import pytest
 from elasticsearch import AsyncElasticsearch, NotFoundError
+from elasticsearch.exceptions import ConflictError
 
 from src.core.config.settings import Settings
-from src.integrations.elasticsearch.service import ElasticsearchService
+from src.integrations.elasticsearch.service import (
+    MAX_TAG_UPDATE_RETRIES,
+    TAGS_FIELD,
+    ElasticsearchService,
+)
+
+
+class _DummyMeta:
+    status = 409
+
+
+def _conflict_error() -> ConflictError:
+    return ConflictError("version conflict", _DummyMeta(), {"error": {"reason": "version conflict"}})
 
 
 @pytest.fixture
@@ -55,9 +70,7 @@ def test_build_client_explicit_basic_auth_wins(mock_client_cls: MagicMock):
 
 @patch("src.integrations.elasticsearch.service.AsyncElasticsearch")
 def test_build_client_falls_back_to_settings_api_key(mock_client_cls: MagicMock):
-    es = ElasticsearchService(
-        Settings(_env_file=None, elasticsearch_host="h", elasticsearch_api_key="settings-key")
-    )
+    es = ElasticsearchService(Settings(_env_file=None, elasticsearch_host="h", elasticsearch_api_key="settings-key"))
     es._build_client()
     _, kwargs = mock_client_cls.call_args
     assert kwargs["api_key"] == "settings-key"
@@ -90,6 +103,111 @@ def test_case_client_warns_on_fallback_without_creds(mock_log: MagicMock, es):
     # Second access does not spam the log again, and still returns the main client.
     assert es.case_client is es.client
     assert mock_log.get_logger().warning.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_add_alert_tags_empty_tags_noop(es_service):
+    es_service._resolve_concrete_index = AsyncMock(return_value=".ds-alerts-2026.09.01")
+    es_service.client = AsyncMock()
+
+    result = await es_service.add_alert_tags("alert-1", [])
+
+    assert result is True
+    es_service._resolve_concrete_index.assert_not_called()
+    es_service.client.get.assert_not_called()
+    es_service.client.index.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_add_alert_tags_duplicate_noop(es_service):
+    es_service._resolve_concrete_index = AsyncMock(return_value=".ds-alerts-2026.09.01")
+    es_service.client = AsyncMock()
+    es_service.client.get.return_value = {
+        "_source": {TAGS_FIELD: ["existing"]},
+        "_seq_no": 5,
+        "_primary_term": 1,
+    }
+
+    result = await es_service.add_alert_tags("alert-1", ["existing"])
+
+    assert result is True
+    es_service.client.index.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_add_alert_tags_success_writes_flat_key_with_occ(es_service):
+    es_service._resolve_concrete_index = AsyncMock(return_value=".ds-alerts-2026.09.01")
+    es_service.client = AsyncMock()
+    es_service.client.get.return_value = {
+        "_source": {"kibana.alert.severity": "high", TAGS_FIELD: ["existing"]},
+        "_seq_no": 5,
+        "_primary_term": 1,
+    }
+
+    result = await es_service.add_alert_tags("alert-1", ["new-tag"])
+
+    assert result is True
+    _, kwargs = es_service.client.index.call_args
+    assert kwargs["index"] == ".ds-alerts-2026.09.01"
+    assert kwargs["id"] == "alert-1"
+    assert kwargs["if_seq_no"] == 5
+    assert kwargs["if_primary_term"] == 1
+    assert kwargs["refresh"] == "wait_for"
+    assert kwargs["document"][TAGS_FIELD] == ["existing", "new-tag"]
+    # flat anahtar gösterimi bozulmayacak: nested obje tanımı yok
+    assert "kibana" not in kwargs["document"]
+
+
+@pytest.mark.asyncio
+async def test_add_alert_tags_conflict_retries_then_succeeds(es_service):
+    es_service._resolve_concrete_index = AsyncMock(return_value=".ds-alerts-2026.09.01")
+    es_service.client = AsyncMock()
+
+    # Her client.get çağrısı fresh mutable bir dict döndürür (aynı nesneyi tekrar kullanma!).
+    def fresh_get_response():
+        return {
+            "_source": {"kibana.alert.severity": "high", TAGS_FIELD: ["existing"]},
+            "_seq_no": 1,
+            "_primary_term": 1,
+        }
+
+    es_service.client.get.side_effect = [
+        fresh_get_response(),  # ilk oku
+        fresh_get_response(),  # retry'da oku (fresh mutable dict)
+    ]
+    es_service.client.index.side_effect = [
+        _conflict_error(),
+        {"result": "updated"},  # ikinci deneme başarılı
+    ]
+
+    result = await es_service.add_alert_tags("alert-1", ["new-tag"])
+
+    assert result is True
+    assert es_service.client.get.await_count == 2
+    assert es_service.client.index.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_add_alert_tags_max_retries_exhausted(es_service):
+    es_service._resolve_concrete_index = AsyncMock(return_value=".ds-alerts-2026.09.01")
+    es_service.client = AsyncMock()
+
+    # her okuma fresh dict; her index çağrısı ConflictError fırlatır
+    def fresh_get_response():
+        return {
+            "_source": {"kibana.alert.severity": "high", TAGS_FIELD: ["existing"]},
+            "_seq_no": 1,
+            "_primary_term": 1,
+        }
+
+    es_service.client.get.side_effect = [fresh_get_response()] * MAX_TAG_UPDATE_RETRIES
+    es_service.client.index.side_effect = [_conflict_error()] * MAX_TAG_UPDATE_RETRIES
+
+    result = await es_service.add_alert_tags("alert-1", ["new-tag"])
+
+    assert result is False
+    assert es_service.client.get.await_count == MAX_TAG_UPDATE_RETRIES
+    assert es_service.client.index.await_count == MAX_TAG_UPDATE_RETRIES
 
 
 @patch("src.integrations.elasticsearch.service.ElasticsearchService._build_client")
