@@ -200,7 +200,7 @@ async def test_add_alert_tags_max_retries_exhausted(es_service):
             "_primary_term": 1,
         }
 
-    es_service.client.get.side_effect = [fresh_get_response()] * MAX_TAG_UPDATE_RETRIES
+    es_service.client.get.side_effect = [fresh_get_response() for _ in range(MAX_TAG_UPDATE_RETRIES)]
     es_service.client.index.side_effect = [_conflict_error()] * MAX_TAG_UPDATE_RETRIES
 
     result = await es_service.add_alert_tags("alert-1", ["new-tag"])
