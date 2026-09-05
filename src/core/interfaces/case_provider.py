@@ -1,13 +1,16 @@
 """Case Provider: Case CRUD operations on Elasticsearch."""
 
+import hashlib
 from abc import ABC, abstractmethod
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, ClassVar
 from uuid import uuid4
 
-from elasticsearch import AsyncElasticsearch
+import structlog
+from elasticsearch import AsyncElasticsearch, ConflictError
 from elasticsearch.exceptions import NotFoundError
 
+from src.core.models.schemas import ES_TO_CASE_STATUS
 from src.integrations.elasticsearch.service import ElasticsearchService
 
 # Index where Kibana cases are written
@@ -60,27 +63,24 @@ class CaseProvider(ABC):
 class ElasticsearchCaseProvider(CaseProvider):
     """Elasticsearch implementation."""
 
+    # OCC yeniden deneme üst sınırı: kalıcı çakışmada sonsuz döngüye girme.
+    MAX_COUNTER_ATTEMPTS: ClassVar[int] = 5
+
     def __init__(self, es_service: ElasticsearchService):
         self.es = es_service
-        # Separate client for case writes (higher-privileged).
-        # Uses ELASTICSEARCH_CASE_API_KEY if defined; otherwise falls back to the main client.
-        self._client: AsyncElasticsearch | None = None
 
     @property
     def client(self) -> AsyncElasticsearch:
-        if self._client is not None:
-            return self._client
-        case_api_key = self.es.settings.elasticsearch_case_api_key
-        if case_api_key:
-            self._client = self.es._build_client(case_api_key)
-        else:
-            self._client = self.es.client
-        return self._client
+        """Case işlemleri için client (restricted index yazımı).
+        
+        es.case_client, ELASTICSEARCH_CASE_USERNAME/PASSWORD ile
+        ayrı bir basic-auth client döndürür; tanımlı değilse ana client'a döner."""
+        return self.es.case_client
 
     async def close(self) -> None:
-        if self._client is not None and self._client is not self.es.client:
-            await self._client.close()
-            self._client = None
+        # Named user yaklaşımında ayrı client kapattığımız bir şey yok
+        # (her çağrıda yeniden oluşturulmaz, cached'dir).
+        pass
 
     async def create_case(
         self,
@@ -145,38 +145,58 @@ class ElasticsearchCaseProvider(CaseProvider):
             return None
 
     async def update_case_status(self, case_id: str, status: int) -> bool:
-        # Fetch the existing case
-        try:
-            response = await self.client.get(index=CASE_INDEX, id=case_id)
-            case = response["_source"]  # assigned to variable.
-        except NotFoundError:
-            return False
-            
-        # Update the status
-        case["cases"]["status"] = status
-        case["cases"]["updated_at"] = datetime.now(UTC).isoformat()
+        if status not in ES_TO_CASE_STATUS:
+            raise ValueError(f"invalid case status: {status!r} (expected one of {sorted(ES_TO_CASE_STATUS)})")
 
-        now_iso = case["cases"]["updated_at"]
-        if status == 10 and not case["cases"].get("in_progress_at"):
-            case["cases"]["in_progress_at"] = now_iso
+        for _attempt in range(self.MAX_COUNTER_ATTEMPTS):
+            try:
+                response = await self.client.get(index=CASE_INDEX, id=case_id)
+            except NotFoundError:
+                return False
 
+            case = response["_source"]
+            now_iso = datetime.now(UTC).isoformat()
+            cases_update: dict[str, Any] = {
+                "status": status,
+                "updated_at": now_iso,
+            }
+            # write-once: stamp in_progress_at only on the first transition;
+            # the existing value (if any) is read from the fetched source.
+            if status == 10 and not ((case.get("cases") or {}).get("in_progress_at")):
+                cases_update["in_progress_at"] = now_iso
 
-        # Update the document in Elasticsearch
-        await self.client.update(
-            index=CASE_INDEX,
-            id=case_id,
-            doc=case,
-            refresh="wait_for",
+            try:
+                await self.client.update(
+                    index=CASE_INDEX,
+                    id=case_id,
+                    doc={"cases": cases_update},  # partial — only changed fields
+                    if_seq_no=response["_seq_no"],            # OCC guard
+                    if_primary_term=response["_primary_term"],  # OCC guard
+                    refresh="wait_for",
+                )
+                return True
+            except ConflictError:
+                continue                                      # taze oku, yeniden dene
+
+        raise RuntimeError(
+            f"update_case_status: could not update after {self.MAX_COUNTER_ATTEMPTS} "
+            f"attempts (persistent concurrent modification)"
         )
-        return True
 
     async def add_comment(self, case_id: str, comment: str, author: str) -> bool:
+        if not author:
+            raise ValueError("add_comment requires an explicit 'author' — silent attribution is not allowed")
         now = datetime.now(UTC).isoformat()
+        # Deterministic attachment id: a retry of the same logical comment
+        # (same case + comment + author) writes the SAME _id, so ES overwrites
+        # instead of creating a duplicate when the caller retries a
+        # partially-succeeded add_comment.
+        attachment_id = hashlib.sha256(f"{case_id}|{comment}|{author}".encode()).hexdigest()[:32]
 
         document = {
             "case": {"id": case_id},
             "attachment": {
-                "attachment_id": str(uuid4()),
+                "attachment_id": attachment_id,
                 "comment": comment,
                 "type": "comment"
             },
@@ -187,14 +207,40 @@ class ElasticsearchCaseProvider(CaseProvider):
         }
         await self.client.index(index=".cases-attachments", document=document, refresh="wait_for")
 
-        # Increment the case.total_comments counter
-        await self.client.update(
-            index=CASE_INDEX,
-            id=case_id,
-            script={"source": "ctx._source.cases.total_comments = (ctx._source.cases.total_comments ?: 0) + 1"},
-            refresh="wait_for",
+        # Increment the case.total_comments counter in Python (proje kuralı:
+        # Painless yasak). Optimistic concurrency: sürüm korumalı kısmi güncelleme;
+        # okuma ile yazma arasına eşzamanlı bir yazım girerse (409) taze sürümle
+        # yeniden denenir.
+        for _attempt in range(self.MAX_COUNTER_ATTEMPTS):
+            current = await self.client.get(index=CASE_INDEX, id=case_id)
+            total = ((current["_source"].get("cases") or {}).get("total_comments")) or 0
+            try:
+                await self.client.update(
+                    index=CASE_INDEX,
+                    id=case_id,
+                    doc={"cases": {"total_comments": total + 1}},
+                    if_seq_no=current["_seq_no"],
+                    if_primary_term=current["_primary_term"],
+                    refresh="wait_for",
+                )
+                return True
+            except ConflictError:
+                continue
+
+        # Attachment is already written; the counter could not be incremented.
+        # No cross-document transaction exists, so the count is now out of sync.
+        # Log it loudly for a future reconciliation job (recount total_comments
+        # from .cases-attachments for this case).
+        structlog.get_logger().error(
+            "add_comment_counter_desync",
+            case_id=case_id,
+            attachment_id=attachment_id,
+            attempts=self.MAX_COUNTER_ATTEMPTS,
         )
-        return True
+        raise RuntimeError(
+            f"add_comment: total_comments could not be updated after "
+            f"{self.MAX_COUNTER_ATTEMPTS} attempts (persistent concurrent modification)"
+        )
 
     async def list_cases(
         self,

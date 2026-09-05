@@ -11,20 +11,30 @@ from elasticsearch.exceptions import NotFoundError
 # yüzünden oradan import edemiyoruz, buraya da tanımlıyoruz.
 ALERTS_INDEX = ".alerts-*"
 
+
 class ElasticsearchService:
     def __init__(self, settings):
         self.settings = settings 
         self.client: AsyncElasticsearch | None = None
+        self._case_client: AsyncElasticsearch | None = None
+        self._case_client_fallback_warned: bool = False
 
-    def _build_client(self, api_key: str | None = None) -> AsyncElasticsearch:
-        # Use api_key if provided; otherwise fall back to basic_auth.
-        auth_kwargs = (
-            {"api_key": api_key}
-            if api_key
-            else {"api_key": self.settings.elasticsearch_api_key}
-            if self.settings.elasticsearch_api_key
-            else {"basic_auth": (self.settings.elasticsearch_username, self.settings.elasticsearch_password)}
-        )
+    def _build_client(
+        self,
+        api_key: str | None = None,
+        basic_auth: tuple[str, str] | None = None,
+    ) -> AsyncElasticsearch:
+        # Explicit basic_auth wins; otherwise api_key if provided;
+        # otherwise fall back to the settings' own credentials.
+        auth_kwargs: dict[str, Any]
+        if basic_auth is not None:
+            auth_kwargs = {"basic_auth": basic_auth}
+        elif api_key:
+            auth_kwargs = {"api_key": api_key}
+        elif self.settings.elasticsearch_api_key:
+            auth_kwargs = {"api_key": self.settings.elasticsearch_api_key}
+        else:
+            auth_kwargs = {"basic_auth": (self.settings.elasticsearch_username, self.settings.elasticsearch_password)}
 
         # An empty string may come from .env as if it were provided; normalize it to None.
         ca_certs = self.settings.elasticsearch_ca_certs or None
@@ -51,6 +61,9 @@ class ElasticsearchService:
             await self.client.close()
             structlog.get_logger().info("Elasticsearch connection closed")
             self.client = None
+        if self._case_client is not None:
+            await self._case_client.close()
+            self._case_client = None
 
     async def health_check(self) -> dict:
         if not self.client:
@@ -65,6 +78,26 @@ class ElasticsearchService:
             }
         except Exception as e:  # noqa: BLE001
             return {"status": "error", "error": str(e)}
+
+    @property
+    def case_client(self) -> AsyncElasticsearch:
+        """Case işlemleri için ayrı client (restricted index yazımı).
+
+        ELASTICSEARCH_CASE_USERNAME/PASSWORD tanımlıysa onları kullanır;
+        değilse ana client'a döner (case yazımı büyük olasılıkla 403 alır)."""
+        case_user = self.settings.elasticsearch_case_username
+        case_pass = self.settings.elasticsearch_case_password
+        if case_user and case_pass:
+            if self._case_client is None:
+                self._case_client = self._build_client(basic_auth=(case_user, case_pass))
+            return self._case_client
+        if not self._case_client_fallback_warned:
+            structlog.get_logger().warning(
+                "case_client_fallback_to_main_client",
+                hint="ELASTICSEARCH_CASE_USERNAME/PASSWORD not set; case writes may fail with 403",
+            )
+            self._case_client_fallback_warned = True
+        return self.client
 
     # search_alerts() ve get_alert_by_id(): src/core/interfaces/alert_provider.py
     # içindeki ElasticsearchAlertProvider'da implemente edildi.
