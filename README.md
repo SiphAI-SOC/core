@@ -54,13 +54,21 @@ cp .env.example .env
 
 ### 5. Çalıştırma
 
+REST (FastAPI) **kaldırıldı** — entry point **MCP server**'dır (Faz 3). Transport/port
+`Settings.mcp_transport` (`stdio` | `http`) ve `mcp_server_port` ile ayarlanır.
+
 ```bash
-# FastAPI app (auto-reload)
-uv run uvicorn src.api.main:app --reload --host 0.0.0.0 --port 8001
+# MCP server (stdio)
+uv run python -m src.mcp.server
+
+# MCP server (http) — MCP_TRANSPORT=http ise
+MCP_TRANSPORT=http uv run python -m src.mcp.server
 
 # veya aktif venv ile
-uvicorn src.api.main:app --reload --host 0.0.0.0 --port 8001
+python -m src.mcp.server
 ```
+
+> MCP server entry point'i Faz 3'te tamamlanacak; şu an `src/mcp/` iskelettir.
 
 ### 6. Test
 
@@ -86,6 +94,7 @@ uv run mypy src/
 | `uv add <package>` | Yeni dependency ekle |
 | `uv remove <package>` | Dependency kaldır |
 | `uv pip list` | Kurulu paketleri listele |
+| `uv run python -m src.mcp.server` | MCP server başlat (Faz 3) |
 | `brew services start redis` | Redis'i başlat |
 | `brew services stop redis` | Redis'i durdur |
 
@@ -96,28 +105,20 @@ ai-soc-project/
 ├── src/
 │   ├── core/
 │   │   ├── config/settings.py
+│   │   ├── config/logging_config.py       # merkezi structlog (JSON/console, censor)
 │   │   ├── models/schemas.py
-│   │   ├── interfaces/providers.py
-│   │   └── services/
+│   │   ├── interfaces/                    # case_provider, alert_provider
+│   │   └── services/                      # aggregator.py (alert gruplama)
 │   ├── integrations/
-│   │   ├── elasticsearch/service.py
+│   │   ├── elasticsearch/service.py       # ES + case_client (OCC)
 │   │   ├── telegram/service.py
-│   │   └── external/
-│   │       ├── virustotal.py
-│   │       ├── abuseipdb.py
-│   │       ├── greynoise.py
-│   │       ├── cache.py
-│   │       ├── rate_limiter.py
-│   │       └── enrichment.py
-│   ├── api/
-│   │   ├── main.py
-│   │   └── routers/
-│   │       ├── alerts.py
-│   │       ├── cases.py
-│   │       ├── enrichment.py
-│   │       └── health.py
-│   └── agent/
+│   │   └── external/                      # virustotal, abuseipdb, greynoise,
+│   │       │                              #   cache, rate_limiter, enrichment
+│   ├── mcp/                               # Faz 3 — MCP server/tools (iskelet)
+│   └── agent/                             # Faz 4 — LangChain agent
 ├── tests/
+│   ├── core/
+│   └── integrations/
 ├── docs/
 ├── pyproject.toml
 ├── .env.example
@@ -129,7 +130,7 @@ ai-soc-project/
 | Faz | Açıklama | Süre |
 |-----|----------|------|
 | Phase 1 | Alert → Telegram | 1 hafta |
-| Phase 2 | Case + Enrichment + REST API | 2 hafta |
+| Phase 2 | Case + Enrichment + **MCP** (REST iptal) | 2 hafta |
 | Phase 3 | MCP Server | 2 hafta |
 | Phase 4 | AI Agent (LangChain) | 2-3 hafta |
 | Phase 5 | Slack + Wazuh + Deployment | İsteğe bağlı |
