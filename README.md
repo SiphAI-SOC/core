@@ -49,8 +49,42 @@ source .venv/bin/activate
 
 # .env dosyasını oluştur
 cp .env.example .env
-# .env dosyasını düzenle (ELASTICSEARCH_HOST, TELEGRAM_BOT_TOKEN vb.)
+# .env dosyasını düzenle (aşağıdaki tablo)
 ```
+
+### 4.1 `.env` Değişkenleri
+
+| Grup | Değişken | Açıklama |
+|------|----------|----------|
+| **Core** | `APP_NAME` | Uygulama adı |
+| | `DEBUG` | Hata ayıklama (dev) |
+| | `LOG_LEVEL` | `DEBUG`/`INFO`/`WARNING`/`ERROR`/`CRITICAL` |
+| | `LOG_FORMAT` | `json`/`console` (yoksa `DEBUG`'a göre) |
+| **Elasticsearch** | `ELASTICSEARCH_HOST` | Cluster URL |
+| | `ELASTICSEARCH_USERNAME` / `ELASTICSEARCH_PASSWORD` | Basic auth |
+| | `ELASTICSEARCH_API_KEY` | API key (varsa) |
+| | `ELASTICSEARCH_CA_CERTS` | TLS CA (varsa → `verify_certs=True`) |
+| | `ELASTICSEARCH_CASE_USERNAME` / `ELASTICSEARCH_CASE_PASSWORD` | Case yazımı için named user |
+| | `ELASTICSEARCH_PROFILE_UID` | `created_by.profile_uid` |
+| **Telegram** | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Faz 1 |
+| **Dış API** | `VIRUSTOTAL_API_KEY` | VirusTotal |
+| | `ABUSEIPDB_API_KEY` | AbuseIPDB |
+| | `GREYNOISE_API_KEY` | GreyNoise (boş = anonim kota) |
+| | `OPENAI_API_KEY` / `OPENAI_MODEL` | Faz 4 agent |
+| **MCP** | `MCP_TRANSPORT` | `stdio`/`http` |
+| | `MCP_SERVER_PORT` | http transport portu |
+| **Redis** | `REDIS_URL` | cache |
+| | `REDIS_CACHE_TTL` | saniye |
+| **Security** | `JWT_SECRET_KEY` / `JWT_ALGORITHM` | — |
+| | `WEBHOOK_SECRET` | — |
+| **Retry/Rate** | `MAX_RETRIES` / `REQUEST_TIMEOUT` | ES |
+| | `RATE_LIMIT_REQUESTS` / `RATE_LIMIT_WINDOW` | — |
+| **Aggregation** | `AGGREGATION_ENABLED` | gruplama açık/kapalı |
+| | `AGGREGATION_DEDUP_WINDOW_SECONDS` / `AGGREGATION_TIME_WINDOW_SECONDS` | — |
+| | `AGGREGATION_CORRELATION_WINDOW_SECONDS` / `AGGREGATION_MAX_ALERTS_PER_GROUP` | — |
+| | `AGGREGATION_POLL_INTERVAL_SECONDS` | poller aralığı |
+
+> `rest_api_host`/`rest_api_port` yalnızca eski REST için — kaldırılmış durumda, README'de listelenmez.
 
 ### 5. Çalıştırma
 
