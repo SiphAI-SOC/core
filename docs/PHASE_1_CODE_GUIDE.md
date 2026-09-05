@@ -68,6 +68,8 @@ class ElasticsearchService:
         # client varsa kapat
 ```
 
+> ⚠️ **Bilinçli karar:** `verify_certs = ca_certs is not None` — yani `ca_certs` tanımlı değilse TLS doğrulaması devre dışı (`verify_certs=False`). Bu, geliştirme/test aşamasındaki ES cluster için **bilinçli** bir tercih (self-signed sertifika takılmamak için). **Üretim (production) ortamında `ca_certs` sağlanıp `verify_certs=True` olmalıdır**; aksi halde TLS doğrulaması olmadan bağlanmak man-in-the-middle riski taşır. Üretim geçişinde düzeltilecek — yoğunlaştırma sırasında takip edilen TODO.
+
 ---
 
 ## 3. search_alerts() Fonksiyonu

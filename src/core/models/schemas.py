@@ -1,6 +1,7 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
+from uuid import uuid4
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -24,6 +25,7 @@ class AlertSeverity(str, Enum):
     HIGH = "high"
     CRITICAL = "critical"
 
+
 SEVERITY_TO_ES: dict[AlertSeverity, int] = {
     AlertSeverity.LOW: 0,
     AlertSeverity.MEDIUM: 10,
@@ -46,6 +48,7 @@ class CaseStatus(str, Enum):
     OPEN = "open"
     IN_PROGRESS = "in-progress"
     CLOSED = "closed"
+
 
 # ES integer <-> enum bridge (at module level, after the enum definition)
 CASE_STATUS_TO_ES: dict[CaseStatus, int] = {
@@ -93,7 +96,7 @@ class Alert(BaseModel):
     rule_type: str | None = None
     rule_description: str | None = None
     rule_tags: list[str] | None = None
-    rule_author: str | list | None = None
+    rule_author: str | list[str] | None = None
     rule_created_at: datetime | None = None
     rule_updated_at: datetime | None = None
     rule_revision: int | None = None
@@ -123,14 +126,14 @@ class Alert(BaseModel):
 
     # Original Event
     original_event_kind: str | None = None
-    original_event_category: str | list | None = None
-    original_event_type: str | list | None = None
-    original_event_module: str | list | None = None
+    original_event_category: str | list[str] | None = None
+    original_event_type: str | list[str] | None = None
+    original_event_module: str | list[str] | None = None
     original_event_action: str | None = None
     original_event_provider: str | None = None
 
     # Raw
-    raw_event: dict | None = None
+    raw_event: dict[str, Any] | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -138,7 +141,7 @@ class Alert(BaseModel):
         if not isinstance(data, dict):
             return data
 
-        def get(data: dict, key: str, default: Any = None) -> Any:
+        def get(data: dict[str, Any], key: str, default: Any = None) -> Any:
             return data.get(key, default)
 
         return {
@@ -221,7 +224,7 @@ class AlertListResponse(BaseModel):
 
 class AlertDetailResponse(BaseModel):
     alert: Alert
-    enrichment: dict | None = None
+    enrichment: dict[str, Any] | None = None
 
 
 class AlertStatusUpdate(BaseModel):
@@ -247,8 +250,8 @@ class Case(BaseModel):
     created_by: dict[str, Any] | None = None
     total_comments: int = 0
     in_progress_at: datetime | None = None
-    time_to_acknowledge: int | None = None   # duration in nanoseconds
-    time_to_resolve: int | None = None       # duration in nanoseconds
+    time_to_acknowledge: int | None = None  # duration in nanoseconds
+    time_to_resolve: int | None = None  # duration in nanoseconds
 
     @model_validator(mode="before")
     @classmethod
@@ -261,12 +264,9 @@ class Case(BaseModel):
             "id": data.get("id") or data.get("_id"),  # create→"id", list→"_id"
             "title": body.get("title"),
             "description": body.get("description"),
-            "severity": ES_TO_SEVERITY.get(body.get("severity")),   # int → enum
-            "status": ES_TO_CASE_STATUS.get(body.get("status")),    # int → enum
-            "related_alerts": [
-                r["id"] for r in data.get("references", [])
-                if r.get("type") == "alert"
-            ],
+            "severity": ES_TO_SEVERITY.get(body.get("severity")),  # int → enum
+            "status": ES_TO_CASE_STATUS.get(body.get("status")),  # int → enum
+            "related_alerts": [r["id"] for r in data.get("references", []) if r.get("type") == "alert"],
             "owner": body.get("owner"),
             "created_by": body.get("created_by"),
             "created_at": body.get("created_at"),
@@ -274,8 +274,7 @@ class Case(BaseModel):
             "total_comments": body.get("total_comments", 0),
             "in_progress_at": body.get("in_progress_at"),
             "time_to_acknowledge": body.get("time_to_acknowledge"),
-            "time_to_resolve": body.get("time_to_resolve")
-            
+            "time_to_resolve": body.get("time_to_resolve"),
         }
 
 
@@ -284,7 +283,7 @@ class CaseCreate(BaseModel):
     description: str | None = None
     severity: AlertSeverity | None = None
     alert_ids: list[str] | None = None
-    author: str   # required — no silent attribution
+    author: str  # required — no silent attribution
 
 
 class CaseNote(BaseModel):
@@ -322,3 +321,50 @@ class HealthResponse(BaseModel):
     cluster_name: str | None = None
     cluster_status: str | None = None
     number_of_nodes: int | None = None
+
+
+# === Aggregation Enums ===
+class AggregationStrategy(str, Enum):
+    DEDUP = "dedup"
+    ATTRIBUTE = "attribute"
+    TIME_WINDOW = "time_window"
+    CORRELATION = "correlation"
+
+
+class AggregationGroupStatus(str, Enum):
+    PENDING = "pending"
+    ANALYZED = "analyzed"
+    ESCALATED = "escalated"
+    DISMISSED = "dismissed"
+
+
+# === Aggregation Models ===
+class AggregationGroup(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid4()))
+    name: str
+    strategy: AggregationStrategy
+    match_criteria: dict[str, Any]
+    alert_ids: list[str] = Field(default_factory=list)
+    alert_count: int = 0
+    severity: AlertSeverity | None = None
+    status: AggregationGroupStatus = AggregationGroupStatus.PENDING
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    first_alert_at: datetime | None = None
+    last_alert_at: datetime | None = None
+
+
+class AggregationReport(BaseModel):
+    groups: list[AggregationGroup]
+    total_groups: int
+    total_alerts: int
+    by_strategy: dict[str, int]
+    by_severity: dict[str, int]
+
+
+class AggregationConfig(BaseModel):
+    dedup_window_seconds: int = 300
+    time_window_seconds: int = 900
+    correlation_window_seconds: int = 3600
+    max_alerts_per_group: int = 100
+    enabled: bool = True
