@@ -14,10 +14,13 @@ from src.core.models.schemas import AggregationConfig, AggregationGroupStatus, A
 from src.core.services.aggregator import AGGREGATION_INDEX, AggregatorService
 from src.integrations.elasticsearch.service import ElasticsearchService
 
-pytestmark = pytest.mark.skipif(
-    not get_settings().elasticsearch_case_username or not get_settings().elasticsearch_case_password,
-    reason="Case credentials (.env) tanımlı değil — canlı cluster testi atlanır",
-)
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(
+        not get_settings().elasticsearch_case_username or not get_settings().elasticsearch_case_password,
+        reason="Case credentials (.env) tanımlı değil — canlı cluster testi atlanır",
+    ),
+]
 
 
 @pytest.fixture
