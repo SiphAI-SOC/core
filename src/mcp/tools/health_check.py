@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from mcp.server.mcpserver.context import Context
 
 from mcp.server import MCPServer
+from src.mcp.handlers.errors import to_tool_error
 
 
 def register_health_check(server: MCPServer) -> None:
@@ -20,10 +21,8 @@ def register_health_check(server: MCPServer) -> None:
                 "version": version,
                 "timestamp": datetime.now(UTC).isoformat(),
             }
-        except Exception as e:  # noqa: BLE001  # tool hata sınırı: isError'a çevirir
-            # handlers/errors.to_tool_error(e, "health_check") — #16 hata çevirisi
-            return {"isError": True, "content": [{"type": "text", "text": str(e)}]}
-
+        except Exception as e:  # noqa: BLE001
+            return to_tool_error(e, "health_check")
 
 
 
