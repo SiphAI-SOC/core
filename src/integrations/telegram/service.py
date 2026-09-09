@@ -6,9 +6,10 @@ from telegram.error import TelegramError
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from src.core.config.settings import Settings
+from src.core.interfaces.notification_provider import NotificationProvider
 
 
-class TelegramService:
+class TelegramService(NotificationProvider):
     MAX_MESSAGE_LENGTH: ClassVar[int] = 4096
     SEVERITY_EMOJI: ClassVar[dict[str, str]] = {
         "low": "🟢",

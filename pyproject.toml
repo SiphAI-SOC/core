@@ -81,7 +81,6 @@ disable_error_code = ["attr-defined"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-<<<<<<< HEAD
 testpaths = ["tests"]
 # langsmith'in pytest eklentisi bazı ortamlarda import aşamasında bloklanıyor;
 # birim testler için gerekli değil.
