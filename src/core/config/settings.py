@@ -1,5 +1,7 @@
-from pydantic_settings import BaseSettings, SettingsConfigDict
 from functools import lru_cache
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # pydantic_settings.BaseSettings: .env dosyasındaki değişkenleri okuyup python class'a çevirir.
 # functools.lru_cache : İlk çağrıda .env okunur, sonraki çağrılarda cache'den döner. 
@@ -57,9 +59,10 @@ class Settings(BaseSettings):
 
     # Verdict skorlaması: her kaynağın 0-100 normalize alt skorunun ağırlıklı ortalaması.
     # Başlangıçta eşit (1.0); ileride gerçek veriyle kalibre edilecek (docs/ENRICHMENT_PIPELINE.md).
-    verdict_weight_virustotal: float = 1.0
-    verdict_weight_abuseipdb: float = 1.0
-    verdict_weight_greynoise: float = 1.0
+    # Negatif ağırlık anlamsız ve skorlamayı bozar — ge=0 ile engellenir.
+    verdict_weight_virustotal: float = Field(default=1.0, ge=0)
+    verdict_weight_abuseipdb: float = Field(default=1.0, ge=0)
+    verdict_weight_greynoise: float = Field(default=1.0, ge=0)
 
 
 # get_settings() fonksiyonu (@lru_cache decorator ile)

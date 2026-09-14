@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
+import re
 from collections.abc import Callable, Coroutine
 from datetime import UTC, datetime
 from typing import Any
@@ -16,6 +18,25 @@ from src.integrations.external.cache import RedisCache
 from src.integrations.external.greynoise import GreyNoiseService
 from src.integrations.external.rate_limiter import RateLimiter
 from src.integrations.external.virustotal import VirusTotalService
+
+_HASH_RE = re.compile(r"^(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$")
+_DOMAIN_RE = re.compile(r"^[a-zA-Z0-9](?:[a-zA-Z0-9.\-]*[a-zA-Z0-9])?$")
+
+
+def _valid_ip(value: str) -> bool:
+    try:
+        ipaddress.ip_address(value)
+        return True
+    except ValueError:
+        return False
+
+
+def _valid_hash(value: str) -> bool:
+    return bool(_HASH_RE.fullmatch(value))
+
+
+def _valid_domain(value: str) -> bool:
+    return len(value) <= 253 and bool(_DOMAIN_RE.fullmatch(value))
 
 
 class EnrichmentService:
@@ -34,10 +55,10 @@ class EnrichmentService:
         self.greynoise = GreyNoiseService(settings)
 
     async def connect(self) -> None:
-        """Redis'e bağlanır. Redis yoksa ERROR log'a düşer, degraded modda cache'siz devam eder."""
+        """Redis'e bağlanır. Redis yoksa (ağ hatası veya geçersiz URL) degraded modda devam eder."""
         try:
             await self.cache.connect()
-        except redis.RedisError as e:
+        except (redis.RedisError, ValueError) as e:
             self.cache.degraded = True
             structlog.get_logger().error(
                 "Redis unavailable, enrichment continues in degraded mode (no cache)",
@@ -46,22 +67,41 @@ class EnrichmentService:
             self.cache.client = None
 
     async def close(self) -> None:
-        await self.cache.close()
-        await self.vt.close()
-        await self.abuseipdb.close()
-        await self.greynoise.close()
+        await asyncio.gather(
+            self.cache.close(),
+            self.vt.close(),
+            self.abuseipdb.close(),
+            self.greynoise.close(),
+            return_exceptions=True,
+        )
 
     # ------------------------------------------------------------------ #
     # Tek IOC enrich metotları
     # ------------------------------------------------------------------ #
 
+    def _ioc_error(self, ioc_type: str, ioc_value: str) -> dict[str, Any] | None:
+        """IOC değeri pathlib koruması geçemezse error dict'i üretir (invalid_ioc)."""
+        if ioc_type == "ip" and not _valid_ip(ioc_value):
+            return {"ioc_type": ioc_type, "ioc_value": ioc_value, "source": "enrichment", "error": "invalid_ioc"}
+        if ioc_type == "domain" and not _valid_domain(ioc_value):
+            return {"ioc_type": ioc_type, "ioc_value": ioc_value, "source": "enrichment", "error": "invalid_ioc"}
+        if ioc_type == "hash" and not _valid_hash(ioc_value):
+            return {"ioc_type": ioc_type, "ioc_value": ioc_value, "source": "enrichment", "error": "invalid_ioc"}
+        return None
+
     async def enrich_ip(self, ip: str) -> dict[str, Any]:
+        if (err := self._ioc_error("ip", ip)) is not None:
+            return err
         return await self._enrich("ip", ip, lambda: self._enrich_ip_sources(ip))
 
     async def enrich_domain(self, domain: str) -> dict[str, Any]:
+        if (err := self._ioc_error("domain", domain)) is not None:
+            return err
         return await self._enrich("domain", domain, lambda: self._safe_vt_domain(domain))
 
     async def enrich_hash(self, file_hash: str) -> dict[str, Any]:
+        if (err := self._ioc_error("hash", file_hash)) is not None:
+            return err
         return await self._enrich("hash", file_hash, lambda: self._safe_vt_hash(file_hash))
 
     async def enrich_url(self, url: str) -> dict[str, Any]:
@@ -149,12 +189,11 @@ class EnrichmentService:
     async def batch_enrich(self, iocs: list[dict[str, str]]) -> list[dict[str, Any]]:
         """IOC listesini gönderim sırasıyla (deterministik) işler.
 
-        Politika (ekip kararı, docs/ENRICHMENT_PIPELINE.md): bir IOC'nin
-        ihtiyaç duyduğu kaynaklardan herhangi birinin kotası dolmuşsa o IOC
-        API'ye istek atılmadan {"source": ..., "error": "skipped_quota"} ile
-        döner — üst katman yeniden kuyruğa alabilir. Unsupported tip aynı
-        sırada unsupported_ioc_type ile işaretlenir. Sonuç listesi girdi ile
-        birebir aynı sıra ve uzunluktadır.
+        Akış: geçersiz IoT → cache hit → kota kapısı → handler.
+        Kota Doluysa cache'te hazır sonuç olan IOC dahi skipped_quota ile
+        atlanmaz — cache hit API çağrısı gerektirmez.
+        Unsupported tip aynı sırada unsupported_ioc_type ile işaretlenir.
+        Sonuç listesi girdi ile birebir aynı sıra ve uzunluktadır.
         """
         dispatch = {
             "ip": self.enrich_ip,
@@ -169,6 +208,15 @@ class EnrichmentService:
             handler = dispatch.get(ioc_type)
             if handler is None:
                 results.append({"ioc_type": ioc_type, "ioc_value": ioc_value, "error": "unsupported_ioc_type"})
+                continue
+            invalid = self._ioc_error(ioc_type, ioc_value)
+            if invalid is not None:
+                results.append(invalid)
+                continue
+            key = self.cache.enrichment_key(ioc_type, ioc_value)
+            cached = await self.cache.get(key)
+            if cached is not None:
+                results.append({**cached, "cached": True, "degraded": self.cache.degraded})
                 continue
             depleted = self._quota_gate(ioc_type)
             if depleted is not None:

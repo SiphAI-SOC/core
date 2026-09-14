@@ -9,7 +9,12 @@ import pytest
 import redis.asyncio as redis
 
 from src.core.config.settings import Settings
-from src.integrations.external.enrichment import EnrichmentService
+from src.integrations.external.enrichment import (
+    EnrichmentService,
+    _valid_domain,
+    _valid_hash,
+    _valid_ip,
+)
 
 VT_STATS = {"harmless": 20, "malicious": 60, "suspicious": 10, "timeout": 0, "undetected": 10}
 
@@ -35,6 +40,17 @@ def wire_transports(service: EnrichmentService, vt_response: Any, aipdb_response
     service.greynoise.client = httpx.AsyncClient(
         base_url=service.greynoise.BASE_URL, headers={"key": "k"}, transport=httpx.MockTransport(gn_handler)
     )
+
+
+def wire_exploding_transports(service: EnrichmentService) -> None:
+    """Herhangi bir HTTP çağrısı testin patlaması anlamına gelir (X% yakalar)."""
+
+    def exploding_handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("HTTP request must not be sent")
+
+    for attr in ("vt", "abuseipdb", "greynoise"):
+        svc = getattr(service, attr)
+        svc.client = httpx.AsyncClient(base_url=svc.BASE_URL, transport=httpx.MockTransport(exploding_handler))
 
 
 async def test_enrich_ip_full_pipeline(settings: Settings):
@@ -280,15 +296,15 @@ async def test_batch_processes_in_arrival_order_until_quota(settings: Settings):
 
     service.rate_limiter.has_capacity_vt = vt_gate
 
-    hashes = [{"ioc_type": "hash", "ioc_value": f"h{i}" * 32} for i in range(5)]
+    hashes = [{"ioc_type": "hash", "ioc_value": f"{i:064x}"} for i in range(5)]
     results = await service.batch_enrich(hashes)
     await service.close()
 
     assert len(results) == 5
     processed = [r for r in results if "error" not in r]
     skipped = [r for r in results if r.get("error") == "skipped_quota"]
-    assert [r["ioc_value"] for r in processed] == [f"h{i}" * 32 for i in range(2)]
-    assert [r["ioc_value"] for r in skipped] == [f"h{i}" * 32 for i in range(2, 5)]
+    assert [r["ioc_value"] for r in processed] == [f"{i:064x}" for i in range(2)]
+    assert [r["ioc_value"] for r in skipped] == [f"{i:064x}" for i in range(2, 5)]
     assert all(r["source"] == "virustotal" for r in skipped)
 
 
@@ -332,6 +348,116 @@ async def test_single_source_ioc_has_none_for_other_sources(settings: Settings):
     assert result["greynoise"] is None
     # VT tek kaynak: (60+10)/100 = 70 -> malicious eşiği
     assert result["verdict"] == "malicious"
+
+
+# --------------------------------------------------------------------------- #
+# IOC giriş doğrulaması (review bulgusu 1: path injection)                   #
+# --------------------------------------------------------------------------- #
+
+
+def test_validators_accept_legit_iocs():
+    assert _valid_ip("8.8.8.8")
+    assert _valid_ip("255.255.255.255")
+    assert _valid_ip("2001:db8::1")
+    assert _valid_domain("example.com")
+    assert _valid_domain("sub.ex-ample.co.uk")
+    assert _valid_hash("a" * 32)
+    assert _valid_hash("b" * 40)
+    assert _valid_hash("c" * 64)
+
+
+@pytest.mark.parametrize(
+    ("method", "value"),
+    [
+        # Path traversal vektörü ve geçersiz literaller
+        ("enrich_ip", "8.8.8.8/../../admin"),
+        ("enrich_ip", "999.999.1.1"),
+        ("enrich_ip", "example.com"),
+        ("enrich_domain", "evil.com/../../admin"),
+        ("enrich_domain", "exa mple.com"),
+        ("enrich_domain", "-evil.com"),
+        ("enrich_hash", "not-a-hash"),
+        ("enrich_hash", "x" * 64),
+        ("enrich_hash", "d" * 33),
+    ],
+)
+async def test_invalid_ioc_rejected_before_cache_and_network(settings: Settings, method: str, value: str):
+    """Geçersiz IOC: HTTP isteği ve cache erişimi olmadan invalid_ioc dönmeli (bulgu 1)."""
+    service = EnrichmentService(settings)
+    wire_exploding_transports(service)
+    mock_redis = AsyncMock()
+    service.cache.client = mock_redis
+
+    result = await getattr(service, method)(value)
+    await service.close()
+
+    assert result["error"] == "invalid_ioc"
+    assert result["source"] == "enrichment"
+    mock_redis.get.assert_not_awaited()
+
+
+# --------------------------------------------------------------------------- #
+# batch_enrich: cache kontrolü kota kapısından ÖNCE (review bulgusu 2)        #
+# --------------------------------------------------------------------------- #
+
+
+async def test_batch_cache_hit_not_skipped_when_quota_exhausted(settings: Settings):
+    """Kota dolu olsa bile cache'te hazır sonuç olan IOC skipped_quota'ya düşmemeli."""
+    service = EnrichmentService(settings)
+    service.rate_limiter.has_capacity_vt = lambda: False
+
+    payload = {
+        "ioc_type": "hash",
+        "ioc_value": "d" * 64,
+        "verdict": "malicious",
+        "virustotal": {"last_analysis_stats": VT_STATS},
+        "abuseipdb": None,
+        "greynoise": None,
+    }
+    mock_redis = AsyncMock()
+    mock_redis.get.return_value = json.dumps(payload)
+    service.cache.client = mock_redis
+
+    results = await service.batch_enrich([{"ioc_type": "hash", "ioc_value": "d" * 64}])
+    await service.close()
+
+    assert results[0]["cached"] is True
+    assert "error" not in results[0]
+    assert results[0]["verdict"] == "malicious"
+
+
+# --------------------------------------------------------------------------- #
+# close(): bir client kapanışı diğerlerini engellememeli (review bulgusu)     #
+# --------------------------------------------------------------------------- #
+
+
+async def test_close_closes_all_clients_even_if_one_fails(settings: Settings):
+    service = EnrichmentService(settings)
+    service.cache.close = AsyncMock(side_effect=redis.RedisError("boom"))
+    service.vt.close = AsyncMock()
+    service.abuseipdb.close = AsyncMock()
+    service.greynoise.close = AsyncMock()
+
+    await service.close()
+
+    for mock in (service.vt.close, service.abuseipdb.close, service.greynoise.close):
+        mock.assert_awaited_once()
+
+
+async def test_service_connect_survives_invalid_redis_url(settings: Settings, monkeypatch):
+    """Geçersiz redis_url error'ü degraded moda yönlenmeli, servis çökmemeli (bulgu)."""
+
+    def bad_from_url(url: str):
+        raise ValueError("invalid redis url")
+
+    monkeypatch.setattr("src.integrations.external.cache.redis.from_url", bad_from_url)
+
+    service = EnrichmentService(settings)
+    await service.connect()  # raise etmemeli
+    await service.close()
+
+    assert service.cache.degraded is True
+    assert service.cache.client is None
 
 
 class TestVerdictCalculation:

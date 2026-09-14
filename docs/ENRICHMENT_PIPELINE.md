@@ -6,6 +6,12 @@
 IOC Girisi (IP/Domain/Hash/URL)
          │
          ▼
+┌─────────────────────────┐
+│  IOC Doğrulama          │ ← ip/domain/hash format kontrolü
+│  geçersiz → invalid_ioc │   (path traversal girişi engellenir)
+└────────┬────────────────┘
+         │
+         ▼
 ┌─────────────────┐
 │  Redis Cache?   │ ← Key: enrichment:{type}:{value}
 └────────┬────────┘
@@ -53,9 +59,12 @@ IOC Girisi (IP/Domain/Hash/URL)
 
 | API | Gerçek limit | Limiter ayarı | Strateji |
 |-----|--------------|---------------|----------|
-| VirusTotal | 4 req / dakika | 4 / 60 saniye | `aiolimiter` + skip on limit |
+| VirusTotal | 4 req / dakika **+ 500 req / gün** | 4 / 60 saniye · 500 / 86400 saniye | `aiolimiter` + skip on limit |
 | AbuseIPDB | 1000 req / gün | 1000 / 86400 saniye | `aiolimiter` + skip on limit |
 | GreyNoise | anonim: 10/gün · business-email free tier: **50 sorgu/hafta** (Community API + Visualizer ortak havuz) | key'li: 50/hafta · keysiz: 9/gün | `aiolimiter` + skip on limit |
+
+> VirusTotal ikinci limiter: sadece 4/dk ile teorik 5760 istek/gün çıkar; upstream 500/gün sonrası
+> 429 döndürür. Dakika **ve** günlük limiter birlikte (tek kritik bölgede) tüketilir; biri doluysa istek atılmaz.
 
 Kota aşıldığında ilgili API çağrısı atlanır, ilgili kaynak `{"error": "rate_limited"}` döner.
 Batch'te kota kapısına takılan kalan IOC'ler `{"error": "skipped_quota"}` ile döner (bkz. Batch Enrichment).
@@ -87,12 +96,27 @@ Kod: `EnrichmentService._risk_score` / `_calculate_verdict` (`src/integrations/e
 
 ## Cache Stratejisi
 
-- **Key format:** `enrichment:{ioc_type}:{ioc_value}` (lowercase)
+- **Key format:** `enrichment:{ioc_type}:{ioc_value}` — ip/domain/hash lowercase, **url olduğu gibi** (URL path case-sensitive; küçültmek aynı key'e çakıştırır)
 - **TTL:** 24 saat (86400 saniye)
 - **Hit:** Direkt döndür, `cached: true`
 - **Miss:** API'lere git, sonucu cache'le, `cached: false`
 - **Yalnızca başarılı sonuçlar cache'lenir**; kaynak hataları (`rate_limited`, `http_*`, `timeout`, ...) içeren sonuçlar cache'e yazılmaz ki üst katman yeniden deneyebilsin.
-- **Degraded mod:** Redis erişilemezse (connect/okuma/yazma hatası) ERROR seviyesinde log düşer ve sonuç `"degraded": true` işareti taşır.
+- **Degraded mod:** Redis erişilemezse (connect/okuma/yazma/parse hatası) ERROR seviyesinde log düşer ve sonuç `"degraded": true` işareti taşır; sonraki başarılı cache işlemi bayrağı temizler.
+
+## IOC Doğrulama
+
+IOC değerleri dış API path'lerine (`/ip_addresses/{ip}`, `/v3/community/{ip}`, ...) f-string ile gömülür.
+Saldırgan etkisindeki alert alanlarından geldikleri için giriş doğrulaması zorunludur: geçersiz değer
+HTTP çağrısı **ve cache erişimi olmadan** reddedilir:
+
+| IOC Tipi | Kural |
+|----------|-------|
+| IP | `ipaddress.ip_address()` ile geçerli IPv4/IPv6 literali |
+| Domain | yalnız harfler/rakamlar/hyphen/dot, ≤253 karakter, `/` ve boşluk yasak |
+| Hash | tam hex — MD5(32)/SHA-1(40)/SHA-256(64) |
+| URL | base64 ile encode edildiği için path güvenli; ayrı kontrol gerekmez |
+
+Geçersiz değer → `{"ioc_type": ..., "ioc_value": ..., "source": "enrichment", "error": "invalid_ioc"}`.
 
 ## Dosya Yapısı
 
@@ -149,9 +173,12 @@ Response:
 }
 ```
 
-İşleme sırası gönderim sırasıdır (deterministik). Kotalı bir kaynağın limiti dolduğunda
-kalan IOC'ler API'ye istek atılmadan ayrıştırılabilir bir durumla döner; üst katman
-bunları yeniden kuyruğa alabilir:
+İşleme sırası gönderim sırasıdır (deterministik). Her IOC için sıralı akış:
+**IOC doğrulama → cache hit → kota kapısı → API çağrısı**.
+
+- Geçersiz IOC → `invalid_ioc` (kota dolu olsa bile önceliklidir)
+- Cache'te hazır sonuç **kota kapısından geçirilmez** — API çağrısı gerektirmediği için quota tükenmiş olsa bile `skipped_quota`'ya düşmez.
+- Kota kapısına takılan kalan IOC'ler API'ye istek atılmadan ayrıştırılabilir bir durumla döner; üst katman bunları yeniden kuyruğa alabilir:
 
 ```
 {"ioc_type": "ip", "ioc_value": "...", "source": "virustotal", "error": "skipped_quota"}
@@ -159,6 +186,7 @@ bunları yeniden kuyruğa alabilir:
 
 ## Error Handling
 
+- Geçersiz IOC formatı → `{"source": "enrichment", "error": "invalid_ioc"}`; HTTP ve cache erişimi yapılmaz
 - API çağrısı başarısız olursa `{"source": "...", "error": "..."}` döner
 - Rate limit aşıldığında `{"source": "...", "error": "rate_limited"}` döner
 - API key `.env`'de boşsa ağ çağrısı hiç yapılmaz; `{"source": "...", "error": "api_key_not_configured"}` döner (config hatası gerçek API hatasından ayrışır)

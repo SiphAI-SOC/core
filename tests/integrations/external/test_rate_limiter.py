@@ -78,3 +78,23 @@ async def test_acquire_returns_false_immediately_when_exhausted():
     for _ in range(RateLimiter.VIRUSTOTAL_LIMIT):
         assert await rl.acquire_vt() is True
     assert await asyncio.wait_for(rl.acquire_vt(), timeout=0.2) is False
+
+
+async def test_vt_daily_limit_blocks_even_with_minute_capacity():
+    """Dakika limiti açık olsa bile günlük 500 limiti doluysa acquire/has_capacity False (bulgu)."""
+    rl = RateLimiter(greynoise_api_key="")
+    assert rl.has_capacity_vt() is True
+    for _ in range(RateLimiter.VIRUSTOTAL_DAILY_LIMIT):
+        await rl.vt_daily_limiter.acquire()
+    assert rl.has_capacity_vt() is False
+    assert await rl.acquire_vt() is False
+
+
+async def test_vt_acquire_tracks_daily_limit():
+    """Başarılı acquire_vt günlük limiter'ı da tüketir (iki limiter tek kritik bölgede)."""
+    rl = RateLimiter(greynoise_api_key="")
+    for _ in range(RateLimiter.VIRUSTOTAL_DAILY_LIMIT - 1):
+        await rl.vt_daily_limiter.acquire()
+
+    assert await rl.acquire_vt() is True   # son günlük token'ı dakika ile birlikte tüketti
+    assert await rl.acquire_vt() is False  # dakika açık ama günlük dolu

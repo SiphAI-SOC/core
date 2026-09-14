@@ -102,3 +102,67 @@ Config hatası gerçek API hatasından ayrışır, kota israfı olmaz.
 - `RateLimiter._locks` (kaynak başına asyncio.Lock) eklendi; `_acquire` check+consume'u
   `async with self._locks[source]` içinde yapar. `tests/integrations/external/test_rate_limiter.py`
   concurrency testleri eklendi. Davranış değişmedi; tüm offline suite geçiyor.
+
+---
+
+## Tur 3 (2026-09-14) — Revizyon sonrası yeni bulgular (Sena + Eray)
+
+İlk round'un tüm kritik bulguları kapandı (Eray onayladı: cache-leme, lock, boş key,
+VT dominasyon, GreyNoise 404). Yeni 3 küçük düzeltme + kota notları + follow-up'lar.
+
+### Blocker 1 — IOC path injection → `invalid_ioc`
+`enrich_ip`'te değer f-string ile path'e gömülüyor (VT `/ip_addresses/{ip}`, `/domains/{domain}`,
+`/files/{file_hash}`; GreyNoise `/v3/community/{ip}`); httpx `../`'i RFC 3986'ya göre
+normalize ediyor → alert etkisindeki değer aynı host üzerinde farklı endpoint'e gidebilir.
+AbuseIPDB query param (güvenli), VT URL base64 (güvenli).
+Çözüm: `_valid_ip` (ipaddress), `_valid_hash` (MD5/SHA1/SHA256 hex), `_valid_domain`
+(alnum/hyphen/dot ≤253). Eray yalnız ip+hash demişti, domain'i de aynı vektör olduğu için
+ekledim. Doğrulama cache'ten ve HTTP'den ÖNCE; error dict
+`{ioc_type, ioc_value, source: "enrichment", error: "invalid_ioc"}`. Batch'te de validasyon
+ilktir (kota dolu olsa bile invalid_ioc öncelikli).
+
+### Blocker 2 — Kota kapısı cache'ten önce (batch)
+`batch_enrich`'te gate önceydi; cache'te hazır sonuç olan IOC bile kapı doluysa
+`skipped_quota` ile atlanıyordu. Yeni akış: doğrulama → **cache hit?** → gate → handler.
+Cache hit API çağrısı gerektirmez, kapıya takılmaz; cache get sonuçlarının `cached: true`
+şekli tek-IOC yoluyla birebir aynı.
+
+### Blocker 3 — enrichment_key URL'yi lowercase'liyor
+`enrichment:{type}:{value.lower()}` URL path case-sensitive olduğu için yanlış verdict
+servis edebilirdi. `ioc_type == "url"` artık aynen bırakılır; ip/domain/hash lowercase kalır.
+
+### Kota (docs doğrulaması, 2026-09-01)
+- GreyNoise: anonim 10/gün + business-email 50/hafta — kod doğru; Visualizer ile ortak havuz, Gmail'e key verilmiyor (ops notu).
+- AbuseIPDB 1000/gün ✅; webmaster doğrulamasıyla 3000/gün (ucuz kazanım — ops notu).
+- **VT 500/gün AYRI MODELMEDİ** — sadece 4/dk ile teorik 5760/gün. `AsyncLimiter(500, 86400)`
+  eklendi; `_acquire` kaynak başına limiter tuple'ı (`_limiters`) üzerinden dakika+günlüğü tek
+  kritik bölgede check+consume yapar; `has_capacity_vt` ikisini birden görür. (not: VT public API
+  ticari ürün kullanımı yasak — Premium gerekir, ürün kararı notu.)
+
+### Hijyen (hızlı düzeltmeler)
+- `connect()` artık `redis.RedisError` YANINDA `ValueError` yakalar (geçersiz redis_url servisi
+  patlatmıyor → degraded mod); ping hatasında client `aclose()` ediliyor, sızıntı yok.
+- `close()` zincirleme değildi; `asyncio.gather(..., return_exceptions=True)` ile bir client
+  kapanışındaki hata diğerlerini engellemez.
+- Redis connect log'unda URL düz yazılıyordu → `_safe_url_label` ile yalnızca `host:port`.
+- `verdict_weight_*` → `Field(ge=0)` (negatif ağırlık pydantic'te reddedilir).
+
+### Karar — AGENTS.md + docs/superpowers/* (KALDI)
+Eray 'agent artefaktları ayrı vault repo'da, PR'dan çıkarılsın' dedi. KARAR: **kalsın**;
+PR yanıtında savunma hazırlanacak — bu dosyalar repo ekiplerinin çalışma dokümanları,
+vault ayrımı henüz yapılmadı; kaldırmak ajan çalışmasını bozar.
+
+### Karar — tek kaynak "malicious" (öneri ekip onayına gidecek)
+AbuseIPDB=100 → risk 100 → malicious. Kural önerisi: "tek kaynak puan ürettiyse en fazla
+suspicious" — ekip onayı bekliyor, kod değişmedi.
+
+### Follow-up (merge engellemez, Eray)
+- Faz3: `batch_enrich` paralelliği (`asyncio.gather`, sıra korunur, per-source lock durur).
+  Eray'ın "-2 cache-before-gate" düzeltmesi zaten Blocker 2'de yapıldı.
+- Faz4: çoklu API anahtarı sharding (`hash(ioc) → key`), en az 2 credential gerekir.
+
+### TDD / Doğrulama
+Yeni testler: validators (legit + parametrik geçersiz, network+cache erişimi yok),
+batch cache-hit kota dolu olsa da geçer, URL key case-sensitive, VT günlük limit,
+settings Field(ge=0), connect ValueError aclose, close choreography. Toplam **101 passed,
+8 skipped**; ruff (bizim dosyalar) + mypy temiz. settings.py import sırası da baştan sıralandı (I001).
