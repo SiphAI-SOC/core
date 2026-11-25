@@ -42,7 +42,7 @@ ENV/
 .pytest_cache/
 .coverage
 htmlcov/
-.xml
+coverage.xml
 
 # Docker
 docker-compose.yml
@@ -60,3 +60,5 @@ logs/
 # Claude Code config (local-only, not pushed to repo)
 .claude/
 CLAUDE.md
+.serena/
+.superpowers/
