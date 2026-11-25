@@ -1,12 +1,11 @@
 """Alert schema validation test with real ES data."""
 
 import asyncio
-import json
 
 from src.core.config.settings import get_settings
 from src.core.interfaces.alert_provider import ElasticsearchAlertProvider
-from src.integrations.elasticsearch.service import ElasticsearchService
 from src.core.models.schemas import Alert
+from src.integrations.elasticsearch.service import ElasticsearchService
 
 
 async def test_alert_schema():
@@ -35,7 +34,7 @@ async def test_alert_schema():
         print("=== Alert.from_alert with by_alias=True ===")
         try:
             alert = Alert(**raw_alert)
-            print(f"✅ Alert created successfully")
+            print("✅ Alert created successfully")
             print(f"   id: {alert.id}")
             print(f"   title: {alert.title}")
             print(f"   severity: {alert.severity}")
@@ -57,7 +56,7 @@ async def test_alert_schema():
             print(f"   muted: {alert.muted}")
             print(f"   is_interim: {alert.is_interim}")
             print(f"   url: {alert.url}")
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             print(f"❌ Error: {e}")
             import traceback
             traceback.print_exc()

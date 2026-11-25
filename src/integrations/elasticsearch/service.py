@@ -5,26 +5,41 @@ from typing import Any, ClassVar
 
 import structlog
 from elasticsearch import AsyncElasticsearch
-from elasticsearch.exceptions import NotFoundError
+from elasticsearch.exceptions import ConflictError, NotFoundError
 
 # alert_provider.py'deki ALERTS_INDEX ile aynı olmalı — circular import
 # yüzünden oradan import edemiyoruz, buraya da tanımlıyoruz.
 ALERTS_INDEX = ".alerts-*"
 
+# .alerts-* dökümanlarında workflow_tags, flat dotted key'dir (nested değil).
+TAGS_FIELD = "kibana.alert.workflow_tags"
+# ConflictError (409) durumunda yeniden okumak için yapılan azami deneme sayısı.
+MAX_TAG_UPDATE_RETRIES = 3
+
+
 class ElasticsearchService:
     def __init__(self, settings):
-        self.settings = settings 
+        self.settings = settings
         self.client: AsyncElasticsearch | None = None
+        self._case_client: AsyncElasticsearch | None = None
+        self._case_client_fallback_warned: bool = False
 
-    def _build_client(self, api_key: str | None = None) -> AsyncElasticsearch:
-        # Use api_key if provided; otherwise fall back to basic_auth.
-        auth_kwargs = (
-            {"api_key": api_key}
-            if api_key
-            else {"api_key": self.settings.elasticsearch_api_key}
-            if self.settings.elasticsearch_api_key
-            else {"basic_auth": (self.settings.elasticsearch_username, self.settings.elasticsearch_password)}
-        )
+    def _build_client(
+        self,
+        api_key: str | None = None,
+        basic_auth: tuple[str, str] | None = None,
+    ) -> AsyncElasticsearch:
+        # Explicit basic_auth wins; otherwise api_key if provided;
+        # otherwise fall back to the settings' own credentials.
+        auth_kwargs: dict[str, Any]
+        if basic_auth is not None:
+            auth_kwargs = {"basic_auth": basic_auth}
+        elif api_key:
+            auth_kwargs = {"api_key": api_key}
+        elif self.settings.elasticsearch_api_key:
+            auth_kwargs = {"api_key": self.settings.elasticsearch_api_key}
+        else:
+            auth_kwargs = {"basic_auth": (self.settings.elasticsearch_username, self.settings.elasticsearch_password)}
 
         # An empty string may come from .env as if it were provided; normalize it to None.
         ca_certs = self.settings.elasticsearch_ca_certs or None
@@ -51,20 +66,43 @@ class ElasticsearchService:
             await self.client.close()
             structlog.get_logger().info("Elasticsearch connection closed")
             self.client = None
+        if self._case_client is not None:
+            await self._case_client.close()
+            self._case_client = None
 
     async def health_check(self) -> dict:
         if not self.client:
             return {"status": "disconnected"}
-        
+
         try:
             health = await self.client.cluster.health()
             return {
                 "status": health["status"],
                 "number_of_nodes": health["number_of_nodes"],
-                "active_shards": health["active_shards"]
+                "active_shards": health["active_shards"],
             }
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             return {"status": "error", "error": str(e)}
+
+    @property
+    def case_client(self) -> AsyncElasticsearch:
+        """Case işlemleri için ayrı client (restricted index yazımı).
+
+        ELASTICSEARCH_CASE_USERNAME/PASSWORD tanımlıysa onları kullanır;
+        değilse ana client'a döner (case yazımı büyük olasılıkla 403 alır)."""
+        case_user = self.settings.elasticsearch_case_username
+        case_pass = self.settings.elasticsearch_case_password
+        if case_user and case_pass:
+            if self._case_client is None:
+                self._case_client = self._build_client(basic_auth=(case_user, case_pass))
+            return self._case_client
+        if not self._case_client_fallback_warned:
+            structlog.get_logger().warning(
+                "case_client_fallback_to_main_client",
+                hint="ELASTICSEARCH_CASE_USERNAME/PASSWORD not set; case writes may fail with 403",
+            )
+            self._case_client_fallback_warned = True
+        return self.client
 
     # search_alerts() ve get_alert_by_id(): src/core/interfaces/alert_provider.py
     # içindeki ElasticsearchAlertProvider'da implemente edildi.
@@ -80,7 +118,7 @@ class ElasticsearchService:
                 query={"ids": {"values": [alert_id]}},
                 size=1,
             )
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             structlog.get_logger().error("resolve_concrete_index_failed", alert_id=alert_id, error=str(e))
             return None
         hits = response["hits"]["hits"]
@@ -97,7 +135,7 @@ class ElasticsearchService:
                 query={"ids": {"values": [alert_id]}},
                 size=1,
             )
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             structlog.get_logger().error("get_alert_fields_failed", alert_id=alert_id, error=str(e))
             return None
 
@@ -155,15 +193,27 @@ class ElasticsearchService:
         except NotFoundError:
             structlog.get_logger().warning("alert_not_found", alert_id=alert_id)
             return False
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             structlog.get_logger().error("update_alert_status_failed", alert_id=alert_id, error=str(e))
             return False
 
         structlog.get_logger().info("alert_status_updated", alert_id=alert_id, new_status=new_status)
         return True
 
-    async def add_alert_tags(self, alert_id: str, tags: list[str]) -> bool:
-        """Alert'e, duplicate kontrolü yaparak yeni tag(ler) ekler."""
+    async def add_alert_tags(
+        self,
+        alert_id: str,
+        tags: list[str],
+        _max_retries: int | None = None,
+    ) -> bool:
+        """Alert'e, duplicate kontrolü yaparak yeni tag(ler) ekler.
+
+        .alerts-* dökümanlarında workflow_tags flat dotted key olduğu için
+        kısmi nested yazım yapılamaz. Bu yüzden döküman _source'u tamamen
+        okunur (OCC için _seq_no/_primary_term ile), flat anahtar yerinde
+        değiştirilir ve OCC korumalı (if_seq_no/if_primary_term) geri yazılır.
+        Concurrent yazımda ConflictError (409) alınırsa yeniden okuyup dener.
+        """
         assert self.client is not None
 
         if not tags:
@@ -175,36 +225,70 @@ class ElasticsearchService:
             structlog.get_logger().warning("alert_not_found", alert_id=alert_id)
             return False
 
-        script = {
-            "source": (
-                "if (ctx._source.kibana == null) { ctx._source.kibana = [:]; } "
-                "if (ctx._source.kibana.alert == null) { ctx._source.kibana.alert = [:]; } "
-                "if (ctx._source.kibana.alert.workflow_tags == null) { ctx._source.kibana.alert.workflow_tags = []; } "
-                "for (tag in params.tags) { "
-                "  if (!ctx._source.kibana.alert.workflow_tags.contains(tag)) { "
-                "    ctx._source.kibana.alert.workflow_tags.add(tag); "
-                "  } "
-                "} "
-            ),
-            "lang": "painless",
-            "params": {"tags": tags},
-        }
+        max_retries = _max_retries or MAX_TAG_UPDATE_RETRIES
 
-        try:
-            await self.client.update(
-                index=concrete_index,
-                id=alert_id,
-                script=script,
-                refresh="wait_for",
-            )
-        except NotFoundError:
-            structlog.get_logger().warning("alert_not_found", alert_id=alert_id)
-            return False
-        except Exception as e:
-            structlog.get_logger().error("add_alert_tags_failed", alert_id=alert_id, error=str(e))
-            return False
+        for attempt in range(max_retries):
+            try:
+                await self._add_alert_tags_once(concrete_index, alert_id, tags)
+            except ConflictError:
+                structlog.get_logger().warning(
+                    "conflict_retry",
+                    alert_id=alert_id,
+                    attempt=attempt + 1,
+                    max_retries=max_retries,
+                )
+                continue
+            except NotFoundError:
+                structlog.get_logger().warning("alert_not_found", alert_id=alert_id)
+                return False
+            except Exception as e:  # noqa: BLE001
+                structlog.get_logger().error("add_alert_tags_failed", alert_id=alert_id, error=str(e))
+                return False
 
-        structlog.get_logger().info("alert_tags_added", alert_id=alert_id, tags=tags)
-        return True
+            structlog.get_logger().info("alert_tags_added", alert_id=alert_id, tags=tags)
+            return True
 
-    
+        structlog.get_logger().error(
+            "retries_exhausted",
+            alert_id=alert_id,
+            max_retries=max_retries,
+        )
+        return False
+
+    async def _add_alert_tags_once(
+        self,
+        concrete_index: str,
+        alert_id: str,
+        tags: list[str],
+    ) -> None:
+        """Tek denemede read-modify-write uygular; ConflictError'ı yukarı fırlatır."""
+        assert self.client is not None
+
+        get_response = await self.client.get(index=concrete_index, id=alert_id)
+        source = dict(get_response["_source"])
+        seq_no = get_response["_seq_no"]
+        primary_term = get_response["_primary_term"]
+
+        existing_list = list(source.get(TAGS_FIELD) or [])
+        existing_set = set(existing_list)
+
+        new_tags: list[str] = []
+        for tag in tags:
+            if tag not in existing_set:
+                existing_set.add(tag)
+                new_tags.append(tag)
+
+        if not new_tags:
+            structlog.get_logger().info("add_alert_tags_noop", alert_id=alert_id, reason="duplicate")
+            return
+
+        source[TAGS_FIELD] = existing_list + new_tags
+
+        await self.client.index(
+            index=concrete_index,
+            id=alert_id,
+            document=source,
+            if_seq_no=seq_no,
+            if_primary_term=primary_term,
+            refresh="wait_for",
+        )

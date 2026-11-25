@@ -24,7 +24,7 @@ async def main():
     try:
         info = await client.info()
         print(f"✅ Authentication Successful! Version: {info['version']['number']}")
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         print(f"❌ Connection Failed: {e}")
     finally:
         await client.close()

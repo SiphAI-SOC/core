@@ -4,10 +4,11 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # pydantic_settings.BaseSettings: .env dosyasındaki değişkenleri okuyup python class'a çevirir.
-# functools.lru_cache : İlk çağrıda .env okunur, sonraki çağrılarda cache'den döner. 
+# functools.lru_cache : İlk çağrıda .env okunur, sonraki çağrılarda cache'den döner.
+
 
 # Settings class (BaseSettings'ten kalıtım alır)
-# Her .env değişkeni için bir field tanımlanır. 
+# Her .env değişkeni için bir field tanımlanır.
 # Field'lar default değerler ve validation içerir. -> .env okunamazsa değerlerin yerine geçerler.
 class Settings(BaseSettings):
     # Pydantic v2 standardı (Config class yerine)
@@ -16,6 +17,8 @@ class Settings(BaseSettings):
     app_name: str = "ai-soc-triage"
     debug: bool = False
     log_level: str = "INFO"
+    # structlog renderer: "json" | "console" | None (None -> based on debug; see SiphAI-SOC/docs design/software/logging.md)
+    log_format: str | None = None
     elasticsearch_host: str = "http://localhost:9200"
     elasticsearch_username: str = "elastic"
     elasticsearch_password: str = "changeme"
@@ -63,6 +66,14 @@ class Settings(BaseSettings):
     verdict_weight_virustotal: float = Field(default=1.0, ge=0)
     verdict_weight_abuseipdb: float = Field(default=1.0, ge=0)
     verdict_weight_greynoise: float = Field(default=1.0, ge=0)
+
+    # Aggregation (alert gruplama)
+    aggregation_enabled: bool = True
+    aggregation_dedup_window_seconds: int = 300  # 5 dk
+    aggregation_time_window_seconds: int = 900  # 15 dk
+    aggregation_correlation_window_seconds: int = 3600  # 1 saat
+    aggregation_max_alerts_per_group: int = 100
+    aggregation_poll_interval_seconds: int = 30
 
 
 # get_settings() fonksiyonu (@lru_cache decorator ile)
