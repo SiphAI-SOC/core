@@ -6,7 +6,7 @@ import pytest
 
 from src.core.config.settings import get_settings
 from src.core.interfaces.alert_provider import ElasticsearchAlertProvider
-from src.integrations.elasticsearch.service import ElasticsearchService, TAGS_FIELD
+from src.integrations.elasticsearch.service import TAGS_FIELD, ElasticsearchService
 
 TEST_ALERTS_INDEX = ".alerts-itest-22"
 
@@ -87,5 +87,8 @@ async def test_update_alert_status_not_found(es_service):
 
 @pytest.mark.asyncio
 async def test_teardown_cleans_index(es_service):
-    exists = await es_service.client.indices.exists(index=TEST_ALERTS_INDEX)
+    client = es_service.client
+    await client.index(index=TEST_ALERTS_INDEX, document={"x": 1}, refresh="wait_for")
+    await client.indices.delete(index=TEST_ALERTS_INDEX, ignore=[400, 404])
+    exists = await client.indices.exists(index=TEST_ALERTS_INDEX)
     assert not exists

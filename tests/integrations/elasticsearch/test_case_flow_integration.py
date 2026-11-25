@@ -1,4 +1,3 @@
-import hashlib
 import os
 from uuid import uuid4
 
@@ -54,8 +53,12 @@ async def test_case_flow(es_service):
     finally:
         client = es_service.case_client
         await client.delete(index=CASE_INDEX, id=case_id, ignore=[404])
-        attachment_id = hashlib.sha256(f"{case_id}|itest comment|itest".encode()).hexdigest()[:32]
-        await client.delete(index=".cases-attachments", id=attachment_id, ignore=[404])
+        await client.delete_by_query(
+            index=".cases-attachments",
+            query={"term": {"case.id": case_id}},
+            ignore_unavailable=True,
+            refresh=True,
+        )
 
     # teardown sonrası get_case → None
     assert await provider.get_case(case_id) is None

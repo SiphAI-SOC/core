@@ -64,7 +64,7 @@ cp .env.example .env
 | | `ELASTICSEARCH_USERNAME` / `ELASTICSEARCH_PASSWORD` | Basic auth |
 | | `ELASTICSEARCH_API_KEY` | API key (varsa) |
 | | `ELASTICSEARCH_CA_CERTS` | TLS CA (varsa → `verify_certs=True`) |
-| | `ELASTICSEARCH_CASE_USERNAME` / `ELASTICSEARCH_CASE_PASSWORD` / `ELASTICSEARCH_CASE_API_KEY` | Case yazımı için named user / API key |
+| | `ELASTICSEARCH_CASE_USERNAME` / `ELASTICSEARCH_CASE_PASSWORD` / `ELASTICSEARCH_CASE_API_KEY` | Case yazımı için named user / API key (ELASTICSEARCH_CASE_API_KEY henüz case_client tarafından kullanılmıyor) |
 | | `ELASTICSEARCH_PROFILE_UID` | `created_by.profile_uid` |
 | **Telegram** | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Faz 1 |
 | **Dış API** | `VIRUSTOTAL_API_KEY` | VirusTotal |

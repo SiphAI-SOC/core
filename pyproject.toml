@@ -86,7 +86,6 @@ testpaths = ["tests"]
 # birim testler için gerekli değil.
 addopts = "-p no:langsmith_plugin"
 markers = [
-    "integration: marks tests that hit a real Elasticsearch cluster (deselect with '-m \"not integration\"')",
-    "integration: marks tests that send real Telegram messages (deselect with '-m \"not integration\"')",
+    "integration: marks tests that hit a real Elasticsearch cluster or send real Telegram messages (deselect with '-m \"not integration\"')",
     "live: gerçek dış API'leri çağıran entegrasyon testleri (RUN_LIVE_TESTS=1 ile çalışır, aksi halde atlanır)",
 ]
