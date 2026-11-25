@@ -8,15 +8,7 @@ import httpx
 import structlog
 
 from siphai_core.core.config.settings import Settings
-
-
-def _status_error(status_code: int) -> str:
-    """HTTP durum kodunu hata türüne çevirir."""
-    if status_code == 429:
-        return "rate_limited"
-    if status_code >= 500:
-        return "http_5xx"
-    return "http_4xx"
+from siphai_core.integrations.external import status_error
 
 
 class GreyNoiseService:
@@ -44,7 +36,7 @@ class GreyNoiseService:
                 # Hiç gözlemlenmemiş IP: nötr sonuç, verdict hesabını etkilemez.
                 log.info("GreyNoise: IP never observed")
                 return {"classification": "unknown", "noise": False, "riot": False}
-            error = _status_error(status)
+            error = status_error(status)
             log.warning("GreyNoise HTTP error", status=status, error=error)
             return {"source": "greynoise", "error": error}
         except httpx.TimeoutException:

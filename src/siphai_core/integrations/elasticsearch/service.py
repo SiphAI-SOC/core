@@ -7,6 +7,8 @@ import structlog
 from elasticsearch import AsyncElasticsearch
 from elasticsearch.exceptions import ConflictError, NotFoundError
 
+from siphai_core.core.config.settings import Settings
+
 # alert_provider.py'deki ALERTS_INDEX ile aynı olmalı — circular import
 # yüzünden oradan import edemiyoruz, buraya da tanımlıyoruz.
 ALERTS_INDEX = ".alerts-*"
@@ -18,7 +20,7 @@ MAX_TAG_UPDATE_RETRIES = 3
 
 
 class ElasticsearchService:
-    def __init__(self, settings):
+    def __init__(self, settings: Settings):
         self.settings = settings
         self.client: AsyncElasticsearch | None = None
         self._case_client: AsyncElasticsearch | None = None

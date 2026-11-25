@@ -9,15 +9,7 @@ import httpx
 import structlog
 
 from siphai_core.core.config.settings import Settings
-
-
-def _status_error(status_code: int) -> str:
-    """HTTP durum kodunu hata türüne çevirir."""
-    if status_code == 429:
-        return "rate_limited"
-    if status_code >= 500:
-        return "http_5xx"
-    return "http_4xx"
+from siphai_core.integrations.external import status_error
 
 
 def url_id(url: str) -> str:
@@ -48,7 +40,7 @@ class VirusTotalService:
             response = await self.client.get(path)
             response.raise_for_status()
         except httpx.HTTPStatusError as e:
-            error = _status_error(e.response.status_code)
+            error = status_error(e.response.status_code)
             log.warning("VirusTotal HTTP error", status=e.response.status_code, error=error)
             return {"source": "virustotal", "error": error}
         except httpx.TimeoutException:

@@ -10,31 +10,20 @@ dependencies = [
     "pydantic-settings>=2.0",
     "python-dotenv>=1.0",
 
-    # Elasticsearch
-    "elasticsearch>=8.0,<9.0",
-
-    # FastAPI
-    "fastapi>=0.110",
-    "uvicorn[standard]>=0.29",
+    # Elasticsearch ([async] extra: aiohttp — AsyncElasticsearch için gerekli)
+    "elasticsearch[async]>=8.0,<9.0",
 
     # Telegram (Phase 1)
     "python-telegram-bot>=21.0",
 
     # Redis (Phase 2)
     "redis>=5.0",
-    "aiocache>=0.12",
 
     # External APIs (Phase 2)
-    "vt-py>=0.18",
     "aiolimiter>=1.1",
 
     # MCP (Phase 3)
     "mcp>=1.0",
-
-    # LangChain (Phase 4)
-    "langchain>=0.3",
-    "langchain-openai>=0.2",
-    "langchain-core>=0.3",
 
     # Utilities
     "structlog>=24.0",

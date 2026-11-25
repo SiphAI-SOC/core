@@ -75,16 +75,10 @@ cp .env.example .env
 | | `MCP_SERVER_PORT` | http transport portu |
 | **Redis** | `REDIS_URL` | cache |
 | | `REDIS_CACHE_TTL` | saniye |
-| **Security** | `JWT_SECRET_KEY` / `JWT_ALGORITHM` | — |
-| | `WEBHOOK_SECRET` | — |
-| **Retry/Rate** | `MAX_RETRIES` / `REQUEST_TIMEOUT` | ES |
-| | `RATE_LIMIT_REQUESTS` / `RATE_LIMIT_WINDOW` | — |
 | **Aggregation** | `AGGREGATION_ENABLED` | gruplama açık/kapalı |
 | | `AGGREGATION_DEDUP_WINDOW_SECONDS` / `AGGREGATION_TIME_WINDOW_SECONDS` | — |
 | | `AGGREGATION_CORRELATION_WINDOW_SECONDS` / `AGGREGATION_MAX_ALERTS_PER_GROUP` | — |
 | | `AGGREGATION_POLL_INTERVAL_SECONDS` | poller aralığı |
-
-> `rest_api_host`/`rest_api_port` yalnızca eski REST için — kaldırılmış durumda, README'de listelenmez.
 
 ### 5. Çalıştırma
 

@@ -12,7 +12,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # Field'lar default değerler ve validation içerir. -> .env okunamazsa değerlerin yerine geçerler.
 class Settings(BaseSettings):
     # Pydantic v2 standardı (Config class yerine)
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+    # extra="ignore": kullanıcının .env'inde kalmış eski/tanınmayan anahtarlar
+    # uygulamayı kırmaz (default extra_forbidden'dır).
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     app_name: str = "ai-soc-triage"
     debug: bool = False
@@ -45,20 +47,7 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379"
     redis_cache_ttl: int = 86400
 
-    rest_api_host: str = "0.0.0.0"
-    rest_api_port: int = 8001
     mcp_server_port: int = 8000
-
-    jwt_secret_key: str = "your-secret-key"
-    jwt_algorithm: str = "HS256"
-    webhook_secret: str = ""
-
-    # Elasticsearch retry / timeout (elasticsearch_client.py için)
-    max_retries: int = 3
-    request_timeout: int = 30
-
-    rate_limit_requests: int = 100
-    rate_limit_window: int = 60
 
     # Verdict skorlaması: her kaynağın 0-100 normalize alt skorunun ağırlıklı ortalaması.
     # Başlangıçta eşit (1.0); ileride gerçek veriyle kalibre edilecek (docs/ENRICHMENT_PIPELINE.md).

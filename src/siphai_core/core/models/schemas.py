@@ -35,15 +35,6 @@ SEVERITY_TO_ES: dict[AlertSeverity, int] = {
 ES_TO_SEVERITY: dict[int, AlertSeverity] = {v: k for k, v in SEVERITY_TO_ES.items()}
 
 
-class AlertCloseReason(str, Enum):
-    FALSE_POSITIVE = "false_positive"
-    DUPLICATE = "duplicate"
-    TRUE_POSITIVE = "true_positive"
-    BENIGN_POSITIVE = "benign_positive"
-    AUTOMATED_CLOSURE = "automated_closure"
-    OTHER = "other"
-
-
 class CaseStatus(str, Enum):
     OPEN = "open"
     IN_PROGRESS = "in-progress"
@@ -137,12 +128,9 @@ class Alert(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def parse_es_fields(cls, data: dict[str, Any]) -> dict[str, Any]:
+    def parse_es_fields(cls, data: Any) -> Any:
         if not isinstance(data, dict):
             return data
-
-        def get(data: dict[str, Any], key: str, default: Any = None) -> Any:
-            return data.get(key, default)
 
         return {
             "id": data.get("kibana.alert.uuid"),
@@ -206,36 +194,6 @@ class Alert(BaseModel):
         }
 
 
-class AlertFilters(BaseModel):
-    kql_query: str | None = Field(default=None, alias="kql_query")
-    severity: AlertSeverity | None = None
-    status: AlertWorkflowStatus | None = None
-    time_range: str = "now-24h"
-    page: int = 1
-    page_size: int = 20
-
-
-class AlertListResponse(BaseModel):
-    alerts: list[Alert]
-    total: int
-    page: int
-    page_size: int
-
-
-class AlertDetailResponse(BaseModel):
-    alert: Alert
-    enrichment: dict[str, Any] | None = None
-
-
-class AlertStatusUpdate(BaseModel):
-    status: AlertWorkflowStatus
-    comment: str | None = None
-
-
-class AlertTagsUpdate(BaseModel):
-    tags: list[str]
-
-
 # Case Models
 class Case(BaseModel):
     id: str = Field(alias="id")
@@ -286,17 +244,6 @@ class CaseCreate(BaseModel):
     author: str  # required — no silent attribution
 
 
-class CaseNote(BaseModel):
-    author: str
-    content: str
-    created_at: datetime | None = None
-
-
-class CaseResponse(BaseModel):
-    case: Case
-    notes: list[CaseNote] | None = None
-
-
 # Enrichment Models
 class IOCType(str, Enum):
     IP = "ip"
@@ -308,19 +255,6 @@ class IOCType(str, Enum):
 class EnrichmentRequest(BaseModel):
     ioc_type: IOCType
     ioc_value: str
-
-
-class BatchEnrichmentRequest(BaseModel):
-    iocs: list[EnrichmentRequest]
-
-
-# Health
-class HealthResponse(BaseModel):
-    status: str
-    version: str | None = None
-    cluster_name: str | None = None
-    cluster_status: str | None = None
-    number_of_nodes: int | None = None
 
 
 # === Aggregation Enums ===
@@ -352,14 +286,6 @@ class AggregationGroup(BaseModel):
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     first_alert_at: datetime | None = None
     last_alert_at: datetime | None = None
-
-
-class AggregationReport(BaseModel):
-    groups: list[AggregationGroup]
-    total_groups: int
-    total_alerts: int
-    by_strategy: dict[str, int]
-    by_severity: dict[str, int]
 
 
 class AggregationConfig(BaseModel):

@@ -17,20 +17,14 @@ from siphai_core.core.models.schemas import (
     AggregationConfig,
     AggregationGroup,
     AggregationGroupStatus,
-    AggregationReport,
     AggregationStrategy,
     Alert,
-    AlertFilters,
-    AlertListResponse,
     AlertSeverity,
-    AlertStatusUpdate,
-    AlertTagsUpdate,
     AlertWorkflowStatus,
     Case,
     CaseCreate,
     CaseStatus,
     EnrichmentRequest,
-    HealthResponse,
     IOCType,
 )
 
@@ -96,27 +90,6 @@ def test_alert_handles_missing_optional_fields():
     assert alert.severity is None
 
 
-# --- Alert filters / responses ------------------------------------------------
-
-
-def test_alert_filters_defaults():
-    f = AlertFilters.model_validate({})
-    assert f.time_range == "now-24h"
-    assert f.page == 1
-
-
-def test_alert_list_response():
-    doc = {"kibana.alert.uuid": "a1"}
-    resp = AlertListResponse.model_validate({"alerts": [doc], "total": 1, "page": 1, "page_size": 20})
-    assert resp.alerts[0].id == "a1"
-
-
-def test_alert_status_and_tags_update():
-    s = AlertStatusUpdate.model_validate({"status": "in-progress", "comment": "look"})
-    assert s.status == AlertWorkflowStatus.IN_PROGRESS
-    assert AlertTagsUpdate.model_validate({"tags": ["a"]}).tags == ["a"]
-
-
 # --- Case.parse_es_case -------------------------------------------------------
 
 
@@ -145,16 +118,11 @@ def test_case_create_requires_author():
         CaseCreate.model_validate({"title": "t"})
 
 
-# --- Enrichment / Health ------------------------------------------------------
+# --- Enrichment ---------------------------------------------------------------
 
 
 def test_enrichment_request_uses_ioc_type_enum():
     assert EnrichmentRequest.model_validate({"ioc_type": "ip", "ioc_value": "8.8.8.8"}).ioc_type == IOCType.IP
-
-
-def test_health_response():
-    h = HealthResponse.model_validate({"status": "yellow", "version": "9.5.0"})
-    assert h.cluster_status is None  # optional field stays None
 
 
 # --- Aggregation models (introduced by this branch) ---------------------------
@@ -199,19 +167,3 @@ def test_aggregation_config_defaults():
     assert c.dedup_window_seconds == 300
     assert c.max_alerts_per_group == 100
     assert c.enabled is True
-
-
-def test_aggregation_report():
-    report = AggregationReport.model_validate(
-        {
-            "groups": [
-                {"name": "g", "strategy": "dedup", "match_criteria": {}}
-            ],
-            "total_groups": 1,
-            "total_alerts": 2,
-            "by_strategy": {"dedup": 1},
-            "by_severity": {"high": 1},
-        }
-    )
-    assert report.total_groups == 1
-    assert report.groups[0].strategy == AggregationStrategy.DEDUP

@@ -8,15 +8,7 @@ import httpx
 import structlog
 
 from siphai_core.core.config.settings import Settings
-
-
-def _status_error(status_code: int) -> str:
-    """HTTP durum kodunu hata türüne çevirir."""
-    if status_code == 429:
-        return "rate_limited"
-    if status_code >= 500:
-        return "http_5xx"
-    return "http_4xx"
+from siphai_core.integrations.external import status_error
 
 
 class AbuseIPDBService:
@@ -47,7 +39,7 @@ class AbuseIPDBService:
             )
             response.raise_for_status()
         except httpx.HTTPStatusError as e:
-            error = _status_error(e.response.status_code)
+            error = status_error(e.response.status_code)
             if e.response.status_code == 429:
                 # Docs: günlük kotada Retry-After ve X-RateLimit-* header'ları döner.
                 log.warning(

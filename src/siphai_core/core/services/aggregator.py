@@ -118,6 +118,10 @@ class AggregatorService:
                 return None
             try:
                 dt = datetime.fromisoformat(ts)
+                # tz bilgisi yoksa UTC varsay — yoksa .timestamp() lokal saate göre
+                # bucket'ı kaydırır.
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=UTC)
                 window = self.config.time_window_seconds
                 bucket_start = dt - timedelta(seconds=dt.timestamp() % window)
                 return f"time_window:{bucket_start.isoformat()}"
@@ -131,7 +135,10 @@ class AggregatorService:
 
     def _alert_severity(self, alert: dict[str, Any]) -> AlertSeverity | None:
         """Alert'ten severity'yi çıkarır (ES integer'ını ya da string'i enum'a çevirir)."""
-        raw = alert.get("kibana.alert.severity") or alert.get("event.severity")
+        # `or` kullanılamaz: ES'te "low" severity integer 0'dır ve falsy'dir.
+        raw = alert.get("kibana.alert.severity")
+        if raw is None:
+            raw = alert.get("event.severity")
         if raw is None:
             return None
         if isinstance(raw, int):
@@ -141,9 +148,24 @@ class AggregatorService:
         except ValueError:
             return ES_TO_SEVERITY.get(int(raw)) if str(raw).isdigit() else None
 
+    def _strategy_window_seconds(self, strategy: AggregationStrategy) -> int:
+        """Stratejinin pencere süresi (saniye). Pencere dışındaki gruplar 'kapalı' sayılır."""
+        if strategy == AggregationStrategy.DEDUP:
+            return self.config.dedup_window_seconds
+        if strategy == AggregationStrategy.ATTRIBUTE:
+            return self.config.correlation_window_seconds
+        return self.config.time_window_seconds
+
     async def _find_open_group(self, match_key: str, strategy: AggregationStrategy) -> AggregationGroup | None:
-        """Aynı match_key + strategy ile açık grup varsa döndürür."""
+        """Aynı match_key + strategy ile açık grup varsa döndürür.
+
+        'Açık' = PENDING + pencere içinde kalmış + kapasitesi dolmamış.
+        Pencere dışındaki ya da dolu grup eşleşmez; yeni alert yeni grup açar.
+        """
         await self._ensure_index()
+        window_start = (
+            datetime.now(UTC) - timedelta(seconds=self._strategy_window_seconds(strategy))
+        ).isoformat()
         response = await self._client.search(
             index=AGGREGATION_INDEX,
             query={
@@ -152,6 +174,8 @@ class AggregatorService:
                         {"term": {"strategy": strategy.value}},
                         {"term": {"match_criteria.match_key": match_key}},
                         {"term": {"status": AggregationGroupStatus.PENDING.value}},
+                        {"range": {"last_alert_at": {"gte": window_start}}},
+                        {"range": {"alert_count": {"lt": self.config.max_alerts_per_group}}},
                     ]
                 }
             },
@@ -404,11 +428,6 @@ class AggregatorService:
         except ConflictError:
             return False
 
-    def escalate_to_case(self, group_id: str) -> dict[str, Any]:
-        """Grubu case'e çevirir (Faz 3'te implement edilecek)."""
-        raise NotImplementedError("escalate_to_case — Faz 3")
-
-
 class AggregatorPoller:
     """Periodic olarak alert'leri çekip AggregatorService'e işleyen poller."""
 
@@ -457,6 +476,8 @@ class AggregatorPoller:
 
         Returns: İşlenen alert sayısı.
         """
+        if not self.aggregator.config.enabled:
+            return 0
         if not self.aggregator.alert_provider:
             return 0
 

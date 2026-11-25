@@ -1,5 +1,6 @@
 """Unit tests for AggregatorService (mock-based, no ES)."""
 
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -9,6 +10,7 @@ from siphai_core.core.models.schemas import (
     AggregationGroup,
     AggregationGroupStatus,
     AggregationStrategy,
+    AlertSeverity,
 )
 from siphai_core.core.services.aggregator import AGGREGATION_INDEX, AggregatorPoller, AggregatorService
 
@@ -175,6 +177,11 @@ class TestAlertSeverity:
         alert = {"event.severity": "medium"}
         assert aggregator._alert_severity(alert) == "medium"
 
+    def test_severity_zero_int_is_low_not_dropped(self, aggregator):
+        """ES'te 'low' integer 0'dır; 0 falsy diye event.severity'ye düşmemeli."""
+        alert = {"kibana.alert.severity": 0, "event.severity": 7}
+        assert aggregator._alert_severity(alert) == AlertSeverity.LOW
+
     def test_severity_none(self, aggregator):
         alert = {}
         assert aggregator._alert_severity(alert) is None
@@ -298,6 +305,16 @@ class TestAggregatorPoller:
         assert count == 0
 
     @pytest.mark.asyncio
+    async def test_poll_once_disabled_config(self, aggregator):
+        """AGGREGATION_ENABLED=false işlenmiş alert sayısını 0 yapmalı."""
+        aggregator.config.enabled = False
+        aggregator.alert_provider = AsyncMock()
+        poller = AggregatorPoller(aggregator=aggregator)
+        count = await poller.poll_once()
+        assert count == 0
+        aggregator.alert_provider.search_alerts.assert_not_called()
+
+    @pytest.mark.asyncio
     async def test_poll_once_with_alerts(self, aggregator):
         mock_provider = AsyncMock()
         mock_provider.search_alerts = AsyncMock(
@@ -312,6 +329,30 @@ class TestAggregatorPoller:
             count = await poller.poll_once()
             assert count == 2
             mock_provider.search_alerts.assert_called_once()
+
+
+# === _find_open_group window/cap tests ===
+
+
+class TestFindOpenGroup:
+    @pytest.mark.asyncio
+    async def test_query_bounds_window_and_capacity(self, aggregator):
+        """Açık grup araması pencere (last_alert_at) ve kapasite (alert_count) filtresi içermeli."""
+        await aggregator._find_open_group("dedup:fp-abc-123", AggregationStrategy.DEDUP)
+        query = aggregator.es.case_client.search.call_args.kwargs["query"]
+        filters = query["bool"]["filter"]
+        assert any("last_alert_at" in f.get("range", {}) for f in filters)
+        assert any("alert_count" in f.get("range", {}) for f in filters)
+
+    @pytest.mark.asyncio
+    async def test_dedup_window_uses_dedup_config(self, aggregator):
+        """DEDUP stratejisinin penceresi dedup_window_seconds olmalı (correlation değil)."""
+        await aggregator._find_open_group("dedup:fp-abc-123", AggregationStrategy.DEDUP)
+        filters = aggregator.es.case_client.search.call_args.kwargs["query"]["bool"]["filter"]
+        gte = next(f["range"]["last_alert_at"]["gte"] for f in filters if "last_alert_at" in f.get("range", {}))
+        cutoff = datetime.now(UTC) - timedelta(seconds=aggregator.config.dedup_window_seconds)
+        # Aynı saniye içinde üretilmiş olmalı (esnek karşılaştırma).
+        assert abs(datetime.fromisoformat(gte) - cutoff) < timedelta(seconds=5)
 
 
 # === Index constant tests ===
