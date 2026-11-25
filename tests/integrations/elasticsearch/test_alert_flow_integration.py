@@ -6,10 +6,9 @@ import pytest
 
 from src.core.config.settings import get_settings
 from src.core.interfaces.alert_provider import ElasticsearchAlertProvider
-from src.integrations.elasticsearch.service import ElasticsearchService
+from src.integrations.elasticsearch.service import ElasticsearchService, TAGS_FIELD
 
 TEST_ALERTS_INDEX = ".alerts-itest-22"
-TAGS_FIELD = "kibana.alert.workflow_tags"
 
 pytestmark = [
     pytest.mark.integration,
@@ -67,7 +66,7 @@ async def test_alert_flow(seeded_alert, es_service):
     assert await provider.update_alert_status(alert_id, "in_progress") is True
 
     # still listed under in_progress
-    result2 = await provider.search_alerts(kql_query=marker, status="in_progress")
+    result2 = await provider.search_alerts(kql_query=f"itest_marker:{marker}", status="in_progress")
     assert any(a["_id"] == alert_id for a in result2["alerts"])
 
     # add tags
@@ -89,4 +88,4 @@ async def test_update_alert_status_not_found(es_service):
 @pytest.mark.asyncio
 async def test_teardown_cleans_index(es_service):
     exists = await es_service.client.indices.exists(index=TEST_ALERTS_INDEX)
-    assert exists is False
+    assert not exists
