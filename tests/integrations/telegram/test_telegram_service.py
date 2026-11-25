@@ -4,8 +4,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from telegram.error import TelegramError
 
-from src.core.config.settings import Settings
-from src.integrations.telegram.service import TelegramService
+from siphai_core.core.config.settings import Settings
+from siphai_core.integrations.telegram.service import TelegramService
 
 
 @pytest.fixture
@@ -15,7 +15,7 @@ def mock_settings() -> Settings:
 
 @pytest.fixture
 def service(mock_settings: Settings) -> TelegramService:
-    with patch("src.integrations.telegram.service.Bot") as mock_bot_cls:
+    with patch("siphai_core.integrations.telegram.service.Bot") as mock_bot_cls:
         mock_bot = MagicMock()
         mock_bot_cls.return_value = mock_bot
         svc = TelegramService(mock_settings)
@@ -62,7 +62,7 @@ def _sample_case(**overrides: Any) -> dict[str, Any]:
 
 class TestTelegramServiceInit:
     def test_init_sets_attributes(self, mock_settings: Settings) -> None:
-        with patch("src.integrations.telegram.service.Bot") as mock_bot_cls:
+        with patch("siphai_core.integrations.telegram.service.Bot") as mock_bot_cls:
             svc = TelegramService(mock_settings)
             assert svc.chat_id == mock_settings.telegram_chat_id
             assert svc.settings is mock_settings

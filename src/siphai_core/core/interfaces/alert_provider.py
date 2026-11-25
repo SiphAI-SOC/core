@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 from typing import Any
 
-from src.integrations.elasticsearch.service import ElasticsearchService
+from siphai_core.integrations.elasticsearch.service import ElasticsearchService
 
 # Kibana'nın rule tipi bağımsız (security, observability threshold, vb.) tüm
 # alert'leri yazdığı sistem index deseni. Başındaki nokta önemli, "alerts-*" değil.

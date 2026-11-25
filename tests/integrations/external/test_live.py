@@ -11,11 +11,11 @@ import os
 
 import pytest
 
-from src.core.config.settings import get_settings
-from src.integrations.external.abuseipdb import AbuseIPDBService
-from src.integrations.external.enrichment import EnrichmentService
-from src.integrations.external.greynoise import GreyNoiseService
-from src.integrations.external.virustotal import VirusTotalService
+from siphai_core.core.config.settings import get_settings
+from siphai_core.integrations.external.abuseipdb import AbuseIPDBService
+from siphai_core.integrations.external.enrichment import EnrichmentService
+from siphai_core.integrations.external.greynoise import GreyNoiseService
+from siphai_core.integrations.external.virustotal import VirusTotalService
 
 pytestmark = [
     pytest.mark.live,

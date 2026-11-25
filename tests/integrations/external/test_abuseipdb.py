@@ -5,8 +5,8 @@ from typing import Any
 import httpx
 import pytest
 
-from src.core.config.settings import Settings
-from src.integrations.external.abuseipdb import AbuseIPDBService
+from siphai_core.core.config.settings import Settings
+from siphai_core.integrations.external.abuseipdb import AbuseIPDBService
 
 CHECK_RESPONSE = {
     "data": {

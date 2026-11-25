@@ -1,4 +1,4 @@
-"""Unit tests for src/core/models/schemas.py (aggregation branch).
+"""Unit tests for siphai_core/core/models/schemas.py (aggregation branch).
 
 Pure-logic / pydantic model tests — no external dependencies, no mocks.
 Covers ES <-> model parsing, enum bridges, request/response models and the
@@ -9,7 +9,7 @@ Aggregation models introduced by the aggregation feature.
 import pytest
 from pydantic import ValidationError
 
-from src.core.models.schemas import (
+from siphai_core.core.models.schemas import (
     CASE_STATUS_TO_ES,
     ES_TO_CASE_STATUS,
     ES_TO_SEVERITY,

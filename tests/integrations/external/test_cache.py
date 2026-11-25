@@ -5,8 +5,8 @@ from unittest.mock import AsyncMock, patch
 import pytest
 import redis.asyncio as redis
 
-from src.core.config.settings import Settings
-from src.integrations.external.cache import RedisCache, _safe_url_label
+from siphai_core.core.config.settings import Settings
+from siphai_core.integrations.external.cache import RedisCache, _safe_url_label
 
 
 def test_enrichment_key_lowercases_except_url(settings: Settings):
@@ -30,7 +30,7 @@ def test_safe_url_label_redacts_credentials(settings: Settings):
 async def test_connect_marks_degraded_on_invalid_url(settings: Settings):
     cache = RedisCache(settings)
     with (
-        patch("src.integrations.external.cache.redis.from_url", side_effect=ValueError("bad url")),
+        patch("siphai_core.integrations.external.cache.redis.from_url", side_effect=ValueError("bad url")),
         pytest.raises(ValueError),
     ):
         await cache.connect()
@@ -43,7 +43,7 @@ async def test_connect_closes_client_on_ping_failure(settings: Settings):
     fake_client = AsyncMock()
     fake_client.ping.side_effect = redis.RedisError("down")
     with (
-        patch("src.integrations.external.cache.redis.from_url", return_value=fake_client),
+        patch("siphai_core.integrations.external.cache.redis.from_url", return_value=fake_client),
         pytest.raises(redis.RedisError),
     ):
         await cache.connect()

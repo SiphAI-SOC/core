@@ -1,4 +1,4 @@
-"""Unit tests for src/integrations/elasticsearch/service.py (case-api branch).
+"""Unit tests for siphai_core/integrations/elasticsearch/service.py (case-api branch).
 
 The Elasticsearch client is mocked (AsyncMock); no real cluster is needed.
 Settings is built with `_env_file=None` so the developer's local .env does not
@@ -11,8 +11,8 @@ import pytest
 from elasticsearch import AsyncElasticsearch, NotFoundError
 from elasticsearch.exceptions import ConflictError
 
-from src.core.config.settings import Settings
-from src.integrations.elasticsearch.service import (
+from siphai_core.core.config.settings import Settings
+from siphai_core.integrations.elasticsearch.service import (
     MAX_TAG_UPDATE_RETRIES,
     TAGS_FIELD,
     ElasticsearchService,
@@ -49,7 +49,7 @@ def test_build_client_uses_basic_auth_fallback(es):
     assert isinstance(es._build_client(), AsyncElasticsearch)
 
 
-@patch("src.integrations.elasticsearch.service.AsyncElasticsearch")
+@patch("siphai_core.integrations.elasticsearch.service.AsyncElasticsearch")
 def test_build_client_api_key_takes_precedence(mock_client_cls: MagicMock):
     es = ElasticsearchService(Settings(_env_file=None, elasticsearch_host="h"))
     es._build_client(api_key="explicit-key")
@@ -57,7 +57,7 @@ def test_build_client_api_key_takes_precedence(mock_client_cls: MagicMock):
     assert kwargs["api_key"] == "explicit-key"
 
 
-@patch("src.integrations.elasticsearch.service.AsyncElasticsearch")
+@patch("siphai_core.integrations.elasticsearch.service.AsyncElasticsearch")
 def test_build_client_explicit_basic_auth_wins(mock_client_cls: MagicMock):
     es = ElasticsearchService(Settings(_env_file=None, elasticsearch_host="h"))
     es._build_client(api_key="k", basic_auth=("u", "p"))
@@ -66,7 +66,7 @@ def test_build_client_explicit_basic_auth_wins(mock_client_cls: MagicMock):
     assert "api_key" not in kwargs
 
 
-@patch("src.integrations.elasticsearch.service.AsyncElasticsearch")
+@patch("siphai_core.integrations.elasticsearch.service.AsyncElasticsearch")
 def test_build_client_falls_back_to_settings_api_key(mock_client_cls: MagicMock):
     es = ElasticsearchService(Settings(_env_file=None, elasticsearch_host="h", elasticsearch_api_key="settings-key"))
     es._build_client()
@@ -74,7 +74,7 @@ def test_build_client_falls_back_to_settings_api_key(mock_client_cls: MagicMock)
     assert kwargs["api_key"] == "settings-key"
 
 
-@patch("src.integrations.elasticsearch.service.AsyncElasticsearch")
+@patch("siphai_core.integrations.elasticsearch.service.AsyncElasticsearch")
 def test_build_client_normalizes_empty_api_key(mock_client_cls: MagicMock):
     es = ElasticsearchService(
         Settings(_env_file=None, elasticsearch_host="h", elasticsearch_api_key="", elasticsearch_username="u")
@@ -92,7 +92,7 @@ def test_case_client_returns_main_when_no_creds(es):
     assert es.case_client is es.client
 
 
-@patch("src.integrations.elasticsearch.service.structlog")
+@patch("siphai_core.integrations.elasticsearch.service.structlog")
 def test_case_client_warns_on_fallback_without_creds(mock_log: MagicMock, es):
     # First access logs a warning once; the main client is still returned.
     assert es.case_client is es.client
@@ -208,7 +208,7 @@ async def test_add_alert_tags_max_retries_exhausted(es):
     assert es.client.index.await_count == MAX_TAG_UPDATE_RETRIES
 
 
-@patch("src.integrations.elasticsearch.service.ElasticsearchService._build_client")
+@patch("siphai_core.integrations.elasticsearch.service.ElasticsearchService._build_client")
 def test_case_client_builds_separate_when_creds(mock_build: MagicMock, es):
     es.settings.elasticsearch_case_username = "case-writer"
     es.settings.elasticsearch_case_password = "secret"

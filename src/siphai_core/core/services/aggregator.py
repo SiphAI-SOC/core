@@ -11,9 +11,9 @@ import structlog
 from elasticsearch import AsyncElasticsearch, ConflictError
 from elasticsearch.exceptions import NotFoundError
 
-from src.core.config.settings import get_settings
-from src.core.interfaces.alert_provider import AlertProvider
-from src.core.models.schemas import (
+from siphai_core.core.config.settings import get_settings
+from siphai_core.core.interfaces.alert_provider import AlertProvider
+from siphai_core.core.models.schemas import (
     ES_TO_SEVERITY,
     AggregationConfig,
     AggregationGroup,
@@ -21,7 +21,7 @@ from src.core.models.schemas import (
     AggregationStrategy,
     AlertSeverity,
 )
-from src.integrations.elasticsearch.service import ElasticsearchService
+from siphai_core.integrations.elasticsearch.service import ElasticsearchService
 
 AGGREGATION_INDEX = "siphai-aggregation-groups"
 

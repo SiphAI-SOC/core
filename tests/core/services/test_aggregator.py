@@ -4,13 +4,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from src.core.models.schemas import (
+from siphai_core.core.models.schemas import (
     AggregationConfig,
     AggregationGroup,
     AggregationGroupStatus,
     AggregationStrategy,
 )
-from src.core.services.aggregator import AGGREGATION_INDEX, AggregatorPoller, AggregatorService
+from siphai_core.core.services.aggregator import AGGREGATION_INDEX, AggregatorPoller, AggregatorService
 
 
 @pytest.fixture

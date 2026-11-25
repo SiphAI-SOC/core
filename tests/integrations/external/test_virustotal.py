@@ -5,8 +5,8 @@ from typing import Any
 import httpx
 import pytest
 
-from src.core.config.settings import Settings
-from src.integrations.external.virustotal import VirusTotalService, url_id
+from siphai_core.core.config.settings import Settings
+from siphai_core.integrations.external.virustotal import VirusTotalService, url_id
 
 
 def make_service(settings: Settings, handler: Any) -> VirusTotalService:

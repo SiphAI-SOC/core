@@ -5,8 +5,8 @@ from typing import Any
 import httpx
 import pytest
 
-from src.core.config.settings import Settings
-from src.integrations.external.greynoise import GreyNoiseService
+from siphai_core.core.config.settings import Settings
+from siphai_core.integrations.external.greynoise import GreyNoiseService
 
 COMMUNITY_RESPONSE = {
     "ip": "1.1.1.1",

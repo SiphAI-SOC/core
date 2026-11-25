@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from src.core.interfaces.case_provider import CASE_INDEX, ElasticsearchCaseProvider
+from siphai_core.core.interfaces.case_provider import CASE_INDEX, ElasticsearchCaseProvider
 
 
 def make_search_response(hits: list[dict], total: int) -> dict:

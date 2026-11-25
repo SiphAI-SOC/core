@@ -104,7 +104,7 @@ class ElasticsearchService:
             self._case_client_fallback_warned = True
         return self.client
 
-    # search_alerts() ve get_alert_by_id(): src/core/interfaces/alert_provider.py
+    # search_alerts() ve get_alert_by_id(): siphai_core/core/interfaces/alert_provider.py
     # içindeki ElasticsearchAlertProvider'da implemente edildi.
 
     async def _resolve_concrete_index(self, alert_id: str) -> str | None:
