@@ -64,7 +64,7 @@ cp .env.example .env
 | | `ELASTICSEARCH_USERNAME` / `ELASTICSEARCH_PASSWORD` | Basic auth |
 | | `ELASTICSEARCH_API_KEY` | API key (varsa) |
 | | `ELASTICSEARCH_CA_CERTS` | TLS CA (varsa → `verify_certs=True`) |
-| | `ELASTICSEARCH_CASE_USERNAME` / `ELASTICSEARCH_CASE_PASSWORD` | Case yazımı için named user |
+| | `ELASTICSEARCH_CASE_USERNAME` / `ELASTICSEARCH_CASE_PASSWORD` / `ELASTICSEARCH_CASE_API_KEY` | Case yazımı için named user / API key |
 | | `ELASTICSEARCH_PROFILE_UID` | `created_by.profile_uid` |
 | **Telegram** | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Faz 1 |
 | **Dış API** | `VIRUSTOTAL_API_KEY` | VirusTotal |
@@ -102,13 +102,32 @@ MCP_TRANSPORT=http uv run python -m src.mcp.server
 python -m src.mcp.server
 ```
 
-> MCP server entry point'i Faz 3'te tamamlanacak; şu an `src/mcp/` iskelettir.
+> MCP server çalışır durumdadır: `lifespan` Elasticsearch bağlantısını kurar ve aggregator poller'ı başlatır.
+
+### MCP Tools
+
+MCP server şu an çalışan durumdadır. Kayıtlı tool'lar:
+
+| Tool | Parametreler | Açıklama |
+|------|-------------|----------|
+| `health_check` | yok | ES cluster bilgisini döner (status, node sayısı, version) |
+
+> Faz 3'te alerts/cases/enrichment tool'ları eklenecek.
 
 ### 6. Test
 
 ```bash
 uv run pytest
 uv run pytest --cov=src
+
+# Canlı cluster / canlı dış API gerektirmeyen koşu
+uv run pytest -m "not integration"
+
+# Gerçek Elasticsearch'e karşı integration testleri
+RUN_LIVE_TESTS=1 uv run pytest -m integration
+
+# Gerçek dış API'lere karşı enrichment testleri (kota tüketir!)
+RUN_LIVE_TESTS=1 uv run pytest -m live
 ```
 
 ### 7. Lint & Type Check
