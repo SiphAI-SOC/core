@@ -3,7 +3,7 @@
 import asyncio
 import time
 
-from src.integrations.external.rate_limiter import RateLimiter
+from siphai_core.integrations.external.rate_limiter import RateLimiter
 
 
 async def _run_concurrent(rl: RateLimiter, source: str, total: int, work_after_ok: float = 0.0) -> tuple[int, int]:

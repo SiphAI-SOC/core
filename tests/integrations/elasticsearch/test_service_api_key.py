@@ -2,7 +2,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from src.integrations.elasticsearch.service import ElasticsearchService
+from siphai_core.integrations.elasticsearch.service import ElasticsearchService
 
 
 @pytest.fixture

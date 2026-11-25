@@ -10,8 +10,8 @@ import structlog
 from elasticsearch import AsyncElasticsearch, ConflictError
 from elasticsearch.exceptions import NotFoundError
 
-from src.core.models.schemas import ES_TO_CASE_STATUS
-from src.integrations.elasticsearch.service import ElasticsearchService
+from siphai_core.core.models.schemas import ES_TO_CASE_STATUS
+from siphai_core.integrations.elasticsearch.service import ElasticsearchService
 
 # Index where Kibana cases are written
 # Warning: This is a system index; direct access may be restricted in the future.

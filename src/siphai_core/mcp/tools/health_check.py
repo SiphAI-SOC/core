@@ -1,9 +1,9 @@
 from datetime import UTC, datetime
 
+from mcp.server import MCPServer
 from mcp.server.mcpserver.context import Context
 
-from mcp.server import MCPServer
-from src.mcp.handlers.errors import to_tool_error
+from siphai_core.mcp.handlers.errors import to_tool_error
 
 
 async def _health_payload(es) -> dict:

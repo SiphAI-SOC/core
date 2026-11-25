@@ -6,7 +6,7 @@ from typing import Any
 
 import structlog
 
-from src.core.config.settings import Settings
+from siphai_core.core.config.settings import Settings
 
 # Event dict keys whose values may contain credentials; masked before rendering.
 _CENSOR_MARKERS = (

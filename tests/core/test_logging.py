@@ -1,4 +1,4 @@
-"""Unit tests for src/core/logging_config.py.
+"""Unit tests for siphai_core/core/logging_config.py.
 
 Validates renderer selection, level filtering, contextvars and consistent JSON output.
 Does not touch cluster/external APIs — purely unit tests.
@@ -13,8 +13,8 @@ import structlog
 from structlog.dev import ConsoleRenderer
 from structlog.processors import JSONRenderer
 
-from src.core.config.settings import Settings
-from src.core.logging_config import _censor_sensitive, _renderer, setup_logging
+from siphai_core.core.config.settings import Settings
+from siphai_core.core.logging_config import _censor_sensitive, _renderer, setup_logging
 
 
 @pytest.fixture(autouse=True)

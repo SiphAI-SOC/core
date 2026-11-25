@@ -2,10 +2,10 @@
 
 import asyncio
 
-from src.core.config.settings import get_settings
-from src.core.interfaces.alert_provider import ElasticsearchAlertProvider
-from src.core.models.schemas import Alert
-from src.integrations.elasticsearch.service import ElasticsearchService
+from siphai_core.core.config.settings import get_settings
+from siphai_core.core.interfaces.alert_provider import ElasticsearchAlertProvider
+from siphai_core.core.models.schemas import Alert
+from siphai_core.integrations.elasticsearch.service import ElasticsearchService
 
 
 async def test_alert_schema():

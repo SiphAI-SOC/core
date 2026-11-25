@@ -2,7 +2,7 @@
 
 import pytest
 
-from src.core.config.settings import Settings
+from siphai_core.core.config.settings import Settings
 
 
 @pytest.fixture

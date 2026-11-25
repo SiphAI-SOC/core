@@ -3,9 +3,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from src.core.config.settings import get_settings
-from src.core.interfaces.alert_provider import ALERTS_INDEX, ElasticsearchAlertProvider
-from src.integrations.elasticsearch.service import ElasticsearchService
+from siphai_core.core.config.settings import get_settings
+from siphai_core.core.interfaces.alert_provider import ALERTS_INDEX, ElasticsearchAlertProvider
+from siphai_core.integrations.elasticsearch.service import ElasticsearchService
 
 
 def make_search_response(hits: list[dict], total: int) -> dict:

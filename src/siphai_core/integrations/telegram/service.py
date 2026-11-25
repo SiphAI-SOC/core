@@ -5,8 +5,8 @@ from telegram import Bot
 from telegram.error import TelegramError
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
-from src.core.config.settings import Settings
-from src.core.interfaces.notification_provider import NotificationProvider
+from siphai_core.core.config.settings import Settings
+from siphai_core.core.interfaces.notification_provider import NotificationProvider
 
 
 class TelegramService(NotificationProvider):

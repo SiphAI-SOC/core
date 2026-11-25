@@ -4,9 +4,9 @@ import pytest
 import structlog
 from dotenv import dotenv_values
 
-from src.core.config.settings import Settings
-from src.integrations.elasticsearch.service import ElasticsearchService
-from src.mcp.tools.health_check import _health_payload
+from siphai_core.core.config.settings import Settings
+from siphai_core.integrations.elasticsearch.service import ElasticsearchService
+from siphai_core.mcp.tools.health_check import _health_payload
 
 pytestmark = [
     pytest.mark.integration,
