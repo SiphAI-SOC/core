@@ -27,7 +27,7 @@ async def lifespan(server: MCPServer):
 def create_server() -> MCPServer:
     server = MCPServer(
             name = "ai-soc-mcp",
-            version = pkg_version("ai-soc-project"),
+            version = pkg_version("siphai-core"),
             description="AI-SOC Triage MCP server",
             lifespan=lifespan,
             log_level="INFO",

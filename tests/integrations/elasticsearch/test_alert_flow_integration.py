@@ -4,9 +4,9 @@ from uuid import uuid4
 
 import pytest
 
-from src.core.config.settings import get_settings
-from src.core.interfaces.alert_provider import ElasticsearchAlertProvider
-from src.integrations.elasticsearch.service import TAGS_FIELD, ElasticsearchService
+from siphai_core.core.config.settings import get_settings
+from siphai_core.core.interfaces.alert_provider import ElasticsearchAlertProvider
+from siphai_core.integrations.elasticsearch.service import TAGS_FIELD, ElasticsearchService
 
 TEST_ALERTS_INDEX = ".alerts-itest-22"
 

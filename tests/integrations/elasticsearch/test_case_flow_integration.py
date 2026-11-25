@@ -3,9 +3,9 @@ from uuid import uuid4
 
 import pytest
 
-from src.core.config.settings import get_settings
-from src.core.interfaces.case_provider import CASE_INDEX, ElasticsearchCaseProvider
-from src.integrations.elasticsearch.service import ElasticsearchService
+from siphai_core.core.config.settings import get_settings
+from siphai_core.core.interfaces.case_provider import CASE_INDEX, ElasticsearchCaseProvider
+from siphai_core.integrations.elasticsearch.service import ElasticsearchService
 
 pytestmark = [
     pytest.mark.integration,
