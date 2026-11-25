@@ -8,8 +8,8 @@ import httpx
 import pytest
 import redis.asyncio as redis
 
-from src.core.config.settings import Settings
-from src.integrations.external.enrichment import (
+from siphai_core.core.config.settings import Settings
+from siphai_core.integrations.external.enrichment import (
     EnrichmentService,
     _valid_domain,
     _valid_hash,
@@ -450,7 +450,7 @@ async def test_service_connect_survives_invalid_redis_url(settings: Settings, mo
     def bad_from_url(url: str):
         raise ValueError("invalid redis url")
 
-    monkeypatch.setattr("src.integrations.external.cache.redis.from_url", bad_from_url)
+    monkeypatch.setattr("siphai_core.integrations.external.cache.redis.from_url", bad_from_url)
 
     service = EnrichmentService(settings)
     await service.connect()  # raise etmemeli

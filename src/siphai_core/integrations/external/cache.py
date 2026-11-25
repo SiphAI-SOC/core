@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 import redis.asyncio as redis
 import structlog
 
-from src.core.config.settings import Settings
+from siphai_core.core.config.settings import Settings
 
 
 def _safe_url_label(redis_url: str) -> str:

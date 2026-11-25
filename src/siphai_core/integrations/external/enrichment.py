@@ -12,12 +12,12 @@ from typing import Any
 import redis.asyncio as redis
 import structlog
 
-from src.core.config.settings import Settings
-from src.integrations.external.abuseipdb import AbuseIPDBService
-from src.integrations.external.cache import RedisCache
-from src.integrations.external.greynoise import GreyNoiseService
-from src.integrations.external.rate_limiter import RateLimiter
-from src.integrations.external.virustotal import VirusTotalService
+from siphai_core.core.config.settings import Settings
+from siphai_core.integrations.external.abuseipdb import AbuseIPDBService
+from siphai_core.integrations.external.cache import RedisCache
+from siphai_core.integrations.external.greynoise import GreyNoiseService
+from siphai_core.integrations.external.rate_limiter import RateLimiter
+from siphai_core.integrations.external.virustotal import VirusTotalService
 
 _HASH_RE = re.compile(r"^(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$")
 _DOMAIN_RE = re.compile(r"^[a-zA-Z0-9](?:[a-zA-Z0-9.\-]*[a-zA-Z0-9])?$")

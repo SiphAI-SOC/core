@@ -2,9 +2,9 @@
 
 import asyncio
 
-from src.core.config.settings import get_settings
-from src.core.interfaces.case_provider import ElasticsearchCaseProvider
-from src.integrations.elasticsearch.service import ElasticsearchService
+from siphai_core.core.config.settings import get_settings
+from siphai_core.core.interfaces.case_provider import ElasticsearchCaseProvider
+from siphai_core.integrations.elasticsearch.service import ElasticsearchService
 
 STATUS_LABELS = {0: "open", 10: "in-progress", 20: "closed"}
 SEVERITY_LABELS = {0: "low", 10: "medium", 20: "high", 30: "critical"}

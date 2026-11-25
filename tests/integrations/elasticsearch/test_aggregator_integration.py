@@ -9,10 +9,10 @@ Canlı veriye dokunmaması için her test run öncesi index temizlenir.
 
 import pytest
 
-from src.core.config.settings import get_settings
-from src.core.models.schemas import AggregationConfig, AggregationGroupStatus, AggregationStrategy
-from src.core.services.aggregator import AGGREGATION_INDEX, AggregatorService
-from src.integrations.elasticsearch.service import ElasticsearchService
+from siphai_core.core.config.settings import get_settings
+from siphai_core.core.models.schemas import AggregationConfig, AggregationGroupStatus, AggregationStrategy
+from siphai_core.core.services.aggregator import AGGREGATION_INDEX, AggregatorService
+from siphai_core.integrations.elasticsearch.service import ElasticsearchService
 
 pytestmark = [
     pytest.mark.integration,

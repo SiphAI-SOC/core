@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 import structlog
 
-from src.core.config.settings import Settings
+from siphai_core.core.config.settings import Settings
 
 
 def _status_error(status_code: int) -> str:

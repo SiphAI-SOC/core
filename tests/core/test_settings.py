@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from src.core.config.settings import Settings
+from siphai_core.core.config.settings import Settings
 
 
 def test_negative_verdict_weight_rejected():

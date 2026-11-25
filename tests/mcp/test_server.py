@@ -1,6 +1,6 @@
 import pytest
 
-from src.mcp.server import create_server
+from siphai_core.mcp.server import create_server
 
 
 @pytest.mark.asyncio

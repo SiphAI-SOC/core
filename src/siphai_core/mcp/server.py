@@ -2,11 +2,12 @@ from contextlib import asynccontextmanager
 from importlib.metadata import version as pkg_version
 
 from mcp.server import MCPServer
-from src.core.config.settings import get_settings
-from src.core.logging_config import setup_logging
-from src.core.services.aggregator import AggregatorPoller, AggregatorService
-from src.integrations.elasticsearch.service import ElasticsearchService
-from src.mcp.tools.health_check import register_health_check
+
+from siphai_core.core.config.settings import get_settings
+from siphai_core.core.logging_config import setup_logging
+from siphai_core.core.services.aggregator import AggregatorPoller, AggregatorService
+from siphai_core.integrations.elasticsearch.service import ElasticsearchService
+from siphai_core.mcp.tools.health_check import register_health_check
 
 
 @asynccontextmanager

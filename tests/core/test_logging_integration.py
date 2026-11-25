@@ -16,9 +16,9 @@ import pytest
 import structlog
 from dotenv import dotenv_values
 
-from src.core.config.settings import Settings
-from src.core.logging_config import setup_logging
-from src.integrations.elasticsearch.service import ElasticsearchService
+from siphai_core.core.config.settings import Settings
+from siphai_core.core.logging_config import setup_logging
+from siphai_core.integrations.elasticsearch.service import ElasticsearchService
 
 pytestmark = [
     pytest.mark.integration,
