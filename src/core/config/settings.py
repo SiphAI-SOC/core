@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # pydantic_settings.BaseSettings: .env dosyasındaki değişkenleri okuyup python class'a çevirir.
@@ -24,7 +25,9 @@ class Settings(BaseSettings):
     elasticsearch_ca_certs: str | None = None
     # Verilirse basic_auth yerine API key ile bağlanılır
     elasticsearch_api_key: str | None = None
-    # Case write işlemleri için ayrı kullanıcı (restricted index yazımı için)
+    # Case write işlemleri için ayrı (yüksek yetkili) API key
+    elasticsearch_case_api_key: str | None = None
+    # Case write işlemleri için named user (restricted index yazımı) — basic auth
     elasticsearch_case_username: str | None = None
     elasticsearch_case_password: str | None = None
     # Case oluşturulurken created_by.profile_uid olarak yazılan kullanıcı profil UID'si
@@ -56,6 +59,13 @@ class Settings(BaseSettings):
 
     rate_limit_requests: int = 100
     rate_limit_window: int = 60
+
+    # Verdict skorlaması: her kaynağın 0-100 normalize alt skorunun ağırlıklı ortalaması.
+    # Başlangıçta eşit (1.0); ileride gerçek veriyle kalibre edilecek (docs/ENRICHMENT_PIPELINE.md).
+    # Negatif ağırlık anlamsız ve skorlamayı bozar — ge=0 ile engellenir.
+    verdict_weight_virustotal: float = Field(default=1.0, ge=0)
+    verdict_weight_abuseipdb: float = Field(default=1.0, ge=0)
+    verdict_weight_greynoise: float = Field(default=1.0, ge=0)
 
     # Aggregation (alert gruplama)
     aggregation_enabled: bool = True

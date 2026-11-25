@@ -83,4 +83,5 @@ testpaths = ["tests"]
 addopts = "-p no:langsmith_plugin"
 markers = [
     "integration: marks tests that hit a real Elasticsearch cluster (deselect with '-m \"not integration\"')",
+    "live: gerçek dış API'leri çağıran entegrasyon testleri (RUN_LIVE_TESTS=1 ile çalışır, aksi halde atlanır)",
 ]
