@@ -71,8 +71,6 @@ cp .env.example .env
 | | `ABUSEIPDB_API_KEY` | AbuseIPDB |
 | | `GREYNOISE_API_KEY` | GreyNoise (boş = anonim kota) |
 | | `OPENAI_API_KEY` / `OPENAI_MODEL` | Faz 4 agent |
-| **MCP** | `MCP_TRANSPORT` | `stdio`/`http` |
-| | `MCP_SERVER_PORT` | http transport portu |
 | **Redis** | `REDIS_URL` | cache |
 | | `REDIS_CACHE_TTL` | saniye |
 | **Aggregation** | `AGGREGATION_ENABLED` | gruplama açık/kapalı |
@@ -82,31 +80,13 @@ cp .env.example .env
 
 ### 5. Çalıştırma
 
-REST (FastAPI) **kaldırıldı** — entry point **MCP server**'dır (Faz 3). Transport/port
-`Settings.mcp_transport` (`stdio` | `http`) ve `mcp_server_port` ile ayarlanır.
+Bu depo artık **core kütüphanesi**'dir; MCP server ayrı depoya taşındı. Servisleri ve
+entegrasyonları import ederek kullanın:
 
-```bash
-# MCP server (stdio)
-uv run python -m src.mcp.server
-
-# MCP server (http) — MCP_TRANSPORT=http ise
-MCP_TRANSPORT=http uv run python -m src.mcp.server
-
-# veya aktif venv ile
-python -m src.mcp.server
+```python
+from siphai_core.core.services.aggregator import AggregatorService
+from siphai_core.integrations.elasticsearch import ElasticsearchService
 ```
-
-> MCP server çalışır durumdadır: `lifespan` Elasticsearch bağlantısını kurar ve aggregator poller'ı başlatır.
-
-### MCP Tools
-
-MCP server şu an çalışan durumdadır. Kayıtlı tool'lar:
-
-| Tool | Parametreler | Açıklama |
-|------|-------------|----------|
-| `health_check` | yok | ES cluster bilgisini döner (status, node sayısı, version) |
-
-> Faz 3'te alerts/cases/enrichment tool'ları eklenecek.
 
 ### 6. Test
 
@@ -141,7 +121,6 @@ uv run mypy src/
 | `uv add <package>` | Yeni dependency ekle |
 | `uv remove <package>` | Dependency kaldır |
 | `uv pip list` | Kurulu paketleri listele |
-| `uv run python -m src.mcp.server` | MCP server başlat (Faz 3) |
 | `brew services start redis` | Redis'i başlat |
 | `brew services stop redis` | Redis'i durdur |
 

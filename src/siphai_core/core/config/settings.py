@@ -42,12 +42,9 @@ class Settings(BaseSettings):
     greynoise_api_key: str = ""
     openai_api_key: str = ""
     openai_model: str = "gpt-4o"
-    mcp_transport: str = "stdio"
 
     redis_url: str = "redis://localhost:6379"
     redis_cache_ttl: int = 86400
-
-    mcp_server_port: int = 8000
 
     # Verdict skorlaması: her kaynağın 0-100 normalize alt skorunun ağırlıklı ortalaması.
     # Başlangıçta eşit (1.0); ileride gerçek veriyle kalibre edilecek (docs/ENRICHMENT_PIPELINE.md).

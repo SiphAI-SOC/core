@@ -20,7 +20,7 @@ uv run pytest --cov=src --cov-report=term-missing tests/
 ```
 
 - **Kapsam dışı (paydadan çıkar):** `__init__.py`, iskele/TODO stub'lar
-  (`api/*`, `agent/*`, `telegram` — henüz aktif değil), `mcp/*` (Faz 3).
+  (`api/*`, `agent/*`, `telegram` — henüz aktif değil).
 - Bunlar kod değil şablon; test etmek yanıltıcı olur.
 
 **Eşikler:** `<40` zayıf · `40-70` işlenmeli · `70-90` iyi · `≥90` mükemmel
