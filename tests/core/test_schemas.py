@@ -5,7 +5,6 @@ Covers ES <-> model parsing, enum bridges, request/response models and the
 Aggregation models introduced by the aggregation feature.
 """
 
-
 import pytest
 from pydantic import ValidationError
 
@@ -57,9 +56,7 @@ def test_alert_parses_es_document():
         "source": {"address": "1.1.1.1"},
         "destination": {"address": "10.0.0.5"},
         "host": {"name": "es-node"},
-        "kibana.alert.rule.threat": [
-            {"tactic": {"name": "Initial Access"}, "technique": [{"name": "T1566"}]}
-        ],
+        "kibana.alert.rule.threat": [{"tactic": {"name": "Initial Access"}, "technique": [{"name": "T1566"}]}],
     }
     alert = Alert.model_validate(es_doc)
 

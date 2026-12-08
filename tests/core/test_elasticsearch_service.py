@@ -374,9 +374,9 @@ async def test_add_alert_tags_empty_is_noop(es):
     es.client = AsyncMock()
     assert await es.add_alert_tags("a1", []) is True
     es.client.update.assert_not_called()
+
+
 async def test_add_alert_tags_not_found(es):
     es.client = AsyncMock()
     es.client.search = AsyncMock(return_value={"hits": {"hits": []}})
     assert await es.add_alert_tags("a1", ["x"]) is False
-
-

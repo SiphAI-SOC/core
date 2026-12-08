@@ -26,22 +26,20 @@ class TestCaseClient:
         """Credentials tanımlıysa ayrı basic-auth client dönmeli."""
         service.settings.elasticsearch_case_username = "siphai-case-writer"
         service.settings.elasticsearch_case_password = "test-pass"
-        
+
         mock_client = MagicMock()
         service._build_client = MagicMock(return_value=mock_client)
-        
+
         result = service.case_client
-        
+
         assert result is mock_client
-        service._build_client.assert_called_once_with(
-            basic_auth=("siphai-case-writer", "test-pass")
-        )
+        service._build_client.assert_called_once_with(basic_auth=("siphai-case-writer", "test-pass"))
 
     def test_returns_main_client_when_only_username_set(self, service):
         """Sadece username tanımlıysa (password eksik) ana client'a dönmeli."""
         service.settings.elasticsearch_case_username = "siphai-case-writer"
         service.settings.elasticsearch_case_password = None
-        
+
         result = service.case_client
         assert result is service.client
 
@@ -49,7 +47,7 @@ class TestCaseClient:
         """Sadece password tanımlıysa (username eksik) ana client'a dönmeli."""
         service.settings.elasticsearch_case_username = None
         service.settings.elasticsearch_case_password = "test-pass"
-        
+
         result = service.case_client
         assert result is service.client
 
@@ -57,6 +55,6 @@ class TestCaseClient:
         """Boş string değerler tanımsız sayılmalı."""
         service.settings.elasticsearch_case_username = ""
         service.settings.elasticsearch_case_password = ""
-        
+
         result = service.case_client
         assert result is service.client

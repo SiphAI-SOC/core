@@ -64,9 +64,7 @@ class TestSearchAlerts:
         _, kwargs = es_service.client.search.call_args
         query = kwargs["query"]
         assert query["bool"]["filter"] == []
-        assert query["bool"]["must"] == [
-            {"query_string": {"query": "host.name: contabo-elastic"}}
-        ]
+        assert query["bool"]["must"] == [{"query_string": {"query": "host.name: contabo-elastic"}}]
 
     async def test_kql_combined_with_filters(self, provider, es_service):
         es_service.client.search.return_value = make_search_response([], 0)

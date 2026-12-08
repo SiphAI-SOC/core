@@ -37,7 +37,7 @@ def es_service():
     service.settings.elasticsearch_case_password = None
     service.settings.elasticsearch_username = "test-user"
     service.settings.elasticsearch_profile_uid = ""
-    
+
     # case_client property'si: credentials yoksa ana client'ı döndürsün
     service.case_client = service.client
     return service
@@ -76,9 +76,7 @@ class TestCreateCase:
         datetime.fromisoformat(doc["cases"]["created_at"])
 
     async def test_alert_ids_become_references(self, provider, es_service):
-        await provider.create_case(
-            title="t", description="d", severity=1, alert_ids=["a1", "a2"], author="senanur"
-        )
+        await provider.create_case(title="t", description="d", severity=1, alert_ids=["a1", "a2"], author="senanur")
 
         _, kwargs = es_service.client.index.call_args
         assert kwargs["document"]["references"] == [
@@ -263,10 +261,7 @@ class TestAddComment:
         with pytest.raises(RuntimeError, match="attempts"):
             await provider.add_comment("c-1", "yorum", author="a")
 
-        assert (
-            es_service.client.update.await_count
-            == ElasticsearchCaseProvider.MAX_COUNTER_ATTEMPTS
-        )
+        assert es_service.client.update.await_count == ElasticsearchCaseProvider.MAX_COUNTER_ATTEMPTS
 
     async def test_missing_author_raises_and_writes_nothing(self, provider, es_service):
         # create_case ile aynı sözleşme: sessiz atıf yok.
@@ -376,13 +371,10 @@ class TestClientProperty:
 
     async def test_conflict_retries_then_succeeds(self, provider, es_service):
         es_service.client.get.return_value = {"_source": {"cases": {"status": 0}}, "_seq_no": 5, "_primary_term": 1}
-        es_service.client.update = AsyncMock(
-            side_effect=[conflict_error(), {"result": "updated"}]
-        )
+        es_service.client.update = AsyncMock(side_effect=[conflict_error(), {"result": "updated"}])
         result = await provider.update_case_status("c-1", status=10)
         assert result is True
         assert es_service.client.update.await_count == 2
-
 
     async def test_persistent_conflict_raises(self, provider, es_service):
         es_service.client.get.return_value = {"_source": {"cases": {"status": 0}}, "_seq_no": 5, "_primary_term": 1}

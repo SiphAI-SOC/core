@@ -280,9 +280,7 @@ class TestSendCaseNotificationIntegration:
 
     @pytest.mark.asyncio
     async def test_send_case_critical_severity(self, real_service: TelegramService) -> None:
-        result = await real_service.send_case_notification(
-            _sample_case(severity="critical", case_id="case-int-001")
-        )
+        result = await real_service.send_case_notification(_sample_case(severity="critical", case_id="case-int-001"))
         assert result is True
 
     @pytest.mark.asyncio

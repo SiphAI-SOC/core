@@ -96,5 +96,5 @@ async def test_vt_acquire_tracks_daily_limit():
     for _ in range(RateLimiter.VIRUSTOTAL_DAILY_LIMIT - 1):
         await rl.vt_daily_limiter.acquire()
 
-    assert await rl.acquire_vt() is True   # son günlük token'ı dakika ile birlikte tüketti
+    assert await rl.acquire_vt() is True  # son günlük token'ı dakika ile birlikte tüketti
     assert await rl.acquire_vt() is False  # dakika açık ama günlük dolu

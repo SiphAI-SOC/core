@@ -70,6 +70,7 @@ async def test_empty_api_key_omits_header(settings):
 
 async def test_404_is_neutral_not_error(settings):
     """Doküman: 404 = IP hiç gözlemlenmemiş; nötr sonuç dönmeli, error değil."""
+
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             404,

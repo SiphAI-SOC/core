@@ -137,7 +137,7 @@ def test_setup_logging_rejects_unknown_log_level() -> None:
 def test_setup_logging_normalizes_alias_and_case(capsys: pytest.CaptureFixture[str]) -> None:
     # "warn" (lowercase alias) -> WARNING; must not raise, must filter below WARNING.
     setup_logging(settings(log_level="warn"))
-    structlog.get_logger().info("hidden")   # info < warning -> suppressed
+    structlog.get_logger().info("hidden")  # info < warning -> suppressed
     assert captured(capsys) == []
 
 

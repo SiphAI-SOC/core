@@ -56,12 +56,22 @@ async def test_enrich_domain_success(settings):
         assert "/api/v3/domains/example.com" in str(request.url)
         return httpx.Response(
             200,
-            json={"data": {"attributes": {
-                "last_analysis_stats": {"harmless": 80, "malicious": 0, "suspicious": 0, "timeout": 0, "undetected": 5},
-                "registrar": "MarkMonitor Inc.",
-                "creation_date": 1106675546,
-                "categories": {"BitDefender": "business"},
-            }}},
+            json={
+                "data": {
+                    "attributes": {
+                        "last_analysis_stats": {
+                            "harmless": 80,
+                            "malicious": 0,
+                            "suspicious": 0,
+                            "timeout": 0,
+                            "undetected": 5,
+                        },
+                        "registrar": "MarkMonitor Inc.",
+                        "creation_date": 1106675546,
+                        "categories": {"BitDefender": "business"},
+                    }
+                }
+            },
         )
 
     service = make_service(settings, handler)
@@ -74,11 +84,21 @@ async def test_enrich_domain_success(settings):
 
 async def test_enrich_hash_includes_threat_label(settings):
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"data": {"attributes": {
-            "md5": "a" * 32, "sha1": "b" * 40, "sha256": "c" * 64,
-            "size": 4096, "type_description": "PE executable",
-            "popular_threat_classification": {"suggested_threat_label": "trojan.agent/generic"},
-        }}})
+        return httpx.Response(
+            200,
+            json={
+                "data": {
+                    "attributes": {
+                        "md5": "a" * 32,
+                        "sha1": "b" * 40,
+                        "sha256": "c" * 64,
+                        "size": 4096,
+                        "type_description": "PE executable",
+                        "popular_threat_classification": {"suggested_threat_label": "trojan.agent/generic"},
+                    }
+                }
+            },
+        )
 
     service = make_service(settings, handler)
     result = await service.enrich_hash("c" * 64)
