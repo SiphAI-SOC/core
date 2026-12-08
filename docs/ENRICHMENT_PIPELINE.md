@@ -92,7 +92,7 @@ risk_score >= 70 → "malicious"
 hiç kaynak puan üretmezse → "unknown"
 ```
 
-Kod: `EnrichmentService._risk_score` / `_calculate_verdict` (`src/integrations/external/enrichment.py`).
+Kod: `EnrichmentService._risk_score` / `_calculate_verdict` (`siphai_core/integrations/external/enrichment.py`).
 
 ## Cache Stratejisi
 
@@ -121,7 +121,7 @@ Geçersiz değer → `{"ioc_type": ..., "ioc_value": ..., "source": "enrichment"
 ## Dosya Yapısı
 
 ```
-src/integrations/external/
+siphai_core/integrations/external/
 ├── virustotal.py      # VirusTotal API client
 ├── abuseipdb.py       # AbuseIPDB API client
 ├── greynoise.py       # GreyNoise API client
@@ -198,8 +198,8 @@ Response:
 
 | Developer | Görev | Dosya |
 |-----------|-------|-------|
-| Dev 1 | Enrichment models + schemas | `src/core/models/schemas.py` |
+| Dev 1 | Enrichment models + schemas | `siphai_core/core/models/schemas.py` |
 | Dev 2 | VirusTotal + AbuseIPDB integrations | `virustotal.py`, `abuseipdb.py` |
 | Dev 3 | GreyNoise + Redis cache + rate limiter | `greynoise.py`, `cache.py`, `rate_limiter.py` |
 | Dev 4 | Enrichment pipeline orchestrator + endpoint | `enrichment.py`, `routers/enrichment.py` |
-| Dev 5 | AggregatorService + Case models | `src/integrations/external/enrichment.py` |
+| Dev 5 | AggregatorService + Case models | `siphai_core/integrations/external/enrichment.py` |

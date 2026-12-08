@@ -1,4 +1,4 @@
-# Enrichment Katmanı (`src/integrations/external/`)
+# Enrichment Katmanı (`siphai_core/integrations/external/`)
 
 IOC (Indicators of Compromise) zenginleştirme katmanı: alert'lerdeki IP/domain/hash/url değerlerini VirusTotal, AbuseIPDB ve GreyNoise API'lerinden sorgulayıp tek bir verdict ile birleştirir.
 
