@@ -1,10 +1,13 @@
-# AI-SOC Project — Agent Notları
+# siphai-core — Agent Notes
 
-## Test Kuralları
-- Testler **pytest** ile yazılır (`tests/` altına). Mock için `httpx.MockTransport`, async için `pytest-asyncio` kullanılır (pyproject'te `asyncio_mode = "auto"` hazır).
-- Test komutu: `uv run pytest tests/ -v`
+## Test Rules
+- Tests use **pytest** under `tests/`. Mock with `httpx.MockTransport`; async via `pytest-asyncio` (`asyncio_mode = "auto"` in pyproject).
+- Test command: `uv run pytest tests/ -v`
 
-## Proje Konvansiyonları
-- Servisler exception fırlatmaz; hata durumunda `{"source": ..., "error": ...}` dict'i döner.
-- Loglama: `structlog.get_logger()` inline çağrılar.
-- Lint/tip kontrolü: `uv run ruff check .` ve `uv run mypy <dosya>`
+## Project Conventions
+- Services never raise; on error return `{"source": ..., "error": ...}` dict.
+- Logging: inline `structlog.get_logger()` calls.
+- Lint/type check: `uv run ruff check .` and `uv run mypy <file>`.
+
+## Repository Shape
+This is a **library** package (`siphai-core`), src layout under `src/siphai_core/`. There is no app entrypoint, server, or MCP code (moved to a separate repo). Import services from subpackages.
