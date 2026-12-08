@@ -1,4 +1,4 @@
-# Test Rehberi & Metrik Sistemi
+# siphai-core — Test Rehberi & Metrik Sistemi
 
 Bu doküman, projenin test yeterliliğini ölçmek için bir **metrik sistemi** ve yeni test
 yazarken izlenecek **best-practice** rehberini içerir. Amaç: hem "kodu ne ölçüde test
