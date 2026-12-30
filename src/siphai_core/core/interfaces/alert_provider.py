@@ -1,7 +1,10 @@
 from abc import ABC, abstractmethod
 from typing import Any
 
+import structlog
+
 from siphai_core.core.models.schemas import normalize_alert_status
+from siphai_core.integrations.elasticsearch.logs import parse_time_range
 from siphai_core.integrations.elasticsearch.service import ElasticsearchService
 
 # Kibana'nın rule tipi bağımsız (security, observability threshold, vb.) tüm
@@ -47,6 +50,11 @@ class AlertProvider(ABC):
     @abstractmethod
     async def add_alert_tags(self, alert_id: str, tags: list[str]) -> bool:
         """Alert'e duplicate kontrolü yaparak tag(ler) ekler."""
+        ...
+
+    @abstractmethod
+    async def get_alert_statistics(self, time_range: str = "24h") -> dict[str, Any]:
+        """Return aggregated alert statistics for the given time range."""
         ...
 
 
@@ -175,3 +183,51 @@ class ElasticsearchAlertProvider(AlertProvider):
 
     async def add_alert_tags(self, alert_id: str, tags: list[str]) -> bool:
         return await self.es.add_alert_tags(alert_id, tags)
+
+    async def get_alert_statistics(self, time_range: str = "24h") -> dict[str, Any]:
+        if self.es.client is None:
+            return {"source": "alert_statistics", "error": "Elasticsearch client is not connected"}
+
+        parsed_range = parse_time_range(time_range)
+        query: dict[str, Any] = (
+            {"range": {"@timestamp": parsed_range}} if parsed_range is not None else {"match_all": {}}
+        )
+        aggs: dict[str, Any] = {
+            "by_rule": {"terms": {"field": "kibana.alert.rule.name", "size": 50}},
+            "by_severity": {"terms": {"field": "kibana.alert.severity", "size": 10}},
+            "top_source_ips": {"terms": {"field": "source.ip", "size": 20}},
+            "repeated_hosts": {"terms": {"field": "host.name", "size": 20, "min_doc_count": 2}},
+            "repeated_users": {"terms": {"field": "user.name", "size": 20, "min_doc_count": 2}},
+        }
+
+        try:
+            response = await self.es.client.search(
+                index=ALERTS_INDEX,
+                query=query,
+                size=0,
+                aggs=aggs,
+            )
+        except Exception as e:  # noqa: BLE001
+            structlog.get_logger().error("get_alert_statistics_failed", time_range=time_range, error=str(e))
+            return {"source": "alert_statistics", "error": str(e)}
+
+        resp_dict = dict(response)
+        raw_total = resp_dict.get("hits", {}).get("total", 0)
+        total = int(raw_total.get("value", 0)) if isinstance(raw_total, dict) else int(raw_total)
+        agg_results = resp_dict.get("aggregations", {})
+
+        def _buckets(name: str) -> list[dict[str, Any]]:
+            return [
+                {"key": b.get("key"), "doc_count": b.get("doc_count", 0)}
+                for b in agg_results.get(name, {}).get("buckets", [])
+            ]
+
+        return {
+            "time_range": time_range,
+            "total": total,
+            "by_rule": _buckets("by_rule"),
+            "by_severity": _buckets("by_severity"),
+            "top_source_ips": _buckets("top_source_ips"),
+            "repeated_hosts": _buckets("repeated_hosts"),
+            "repeated_users": _buckets("repeated_users"),
+        }

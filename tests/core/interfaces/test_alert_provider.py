@@ -147,6 +147,52 @@ class TestGetAlertById:
         assert kwargs["size"] == 1
 
 
+class TestGetAlertStatistics:
+    async def test_returns_aggregated_statistics(self, provider, es_service):
+        es_service.client.search.return_value = {
+            "hits": {"total": {"value": 42}, "hits": []},
+            "aggregations": {
+                "by_rule": {"buckets": [{"key": "SSH Brute Force", "doc_count": 30}]},
+                "by_severity": {"buckets": [{"key": "high", "doc_count": 20}]},
+                "top_source_ips": {"buckets": [{"key": "1.2.3.4", "doc_count": 15}]},
+                "repeated_hosts": {"buckets": [{"key": "web-01", "doc_count": 10}]},
+                "repeated_users": {"buckets": [{"key": "root", "doc_count": 5}]},
+            },
+        }
+
+        result = await provider.get_alert_statistics(time_range="7d")
+
+        assert result == {
+            "time_range": "7d",
+            "total": 42,
+            "by_rule": [{"key": "SSH Brute Force", "doc_count": 30}],
+            "by_severity": [{"key": "high", "doc_count": 20}],
+            "top_source_ips": [{"key": "1.2.3.4", "doc_count": 15}],
+            "repeated_hosts": [{"key": "web-01", "doc_count": 10}],
+            "repeated_users": [{"key": "root", "doc_count": 5}],
+        }
+        _, kwargs = es_service.client.search.call_args
+        assert kwargs["index"] == ALERTS_INDEX
+        assert kwargs["query"] == {"range": {"@timestamp": {"gte": "now-7d", "lte": "now"}}}
+        assert kwargs["size"] == 0
+        assert kwargs["aggs"]["repeated_hosts"]["terms"]["min_doc_count"] == 2
+        assert kwargs["aggs"]["repeated_users"]["terms"]["min_doc_count"] == 2
+
+    async def test_returns_error_dict_when_disconnected(self, provider, es_service):
+        es_service.client = None
+
+        result = await provider.get_alert_statistics()
+
+        assert result == {"source": "alert_statistics", "error": "Elasticsearch client is not connected"}
+
+    async def test_returns_error_dict_on_es_failure(self, provider, es_service):
+        es_service.client.search.side_effect = RuntimeError("es down")
+
+        result = await provider.get_alert_statistics()
+
+        assert result == {"source": "alert_statistics", "error": "es down"}
+
+
 @pytest.fixture
 async def real_provider() -> AsyncIterator[ElasticsearchAlertProvider]:
     es = ElasticsearchService(get_settings())
