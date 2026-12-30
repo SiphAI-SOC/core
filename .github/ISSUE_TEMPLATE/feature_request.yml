@@ -1,0 +1,46 @@
+name: Feature Request
+description: Propose a new service, integration, or enhancement for siphai-core
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: Clear and concise description of the requested feature.
+    validations:
+      required: true
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Motivation / Use Case
+      description: Why is this needed and what SOC workflow does it enable?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      description: Suggested API, service design, or integration approach.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      description: Concrete checklist defining when this issue is done.
+      placeholder: |
+        - [ ] Service follows never-raise `{"source": ..., "error": ...}` convention
+        - [ ] Unit tests with mocked transport (`httpx.MockTransport` or equivalent)
+        - [ ] `ruff` and `mypy --strict` pass
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      options:
+        - "priority: high"
+        - "priority: medium"
+        - "priority: low"
+    validations:
+      required: false
