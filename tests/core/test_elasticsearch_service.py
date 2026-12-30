@@ -403,3 +403,60 @@ async def test_add_alert_tags_not_found(es):
     es.client = AsyncMock()
     es.client.search = AsyncMock(return_value={"hits": {"hits": []}})
     assert await es.add_alert_tags("a1", ["x"]) is False
+
+
+# --- get_system_health --------------------------------------------------------
+
+
+async def test_get_system_health_disconnected(es):
+    result = await es.get_system_health()
+    assert result["status"] == "disconnected"
+    assert result["version"] is None
+    assert result["number_of_nodes"] == 0
+    assert result["active_shards"] == 0
+    assert result["alerts_index_docs"] == 0
+    assert result["alerts_index_size_bytes"] == 0
+    assert result["alerts_last_1h"] == 0
+    assert "timestamp" in result
+
+
+async def test_get_system_health_connected_full(es):
+    es.client = AsyncMock()
+    es.client.cluster.health = AsyncMock(return_value={"status": "green", "number_of_nodes": 3, "active_shards": 42})
+    es.client.info = AsyncMock(return_value={"version": {"number": "9.1.0"}})
+    es.client.indices.stats = AsyncMock(
+        return_value={"_all": {"total": {"docs": {"count": 1200}, "store": {"size_in_bytes": 65536}}}}
+    )
+    es.client.count = AsyncMock(return_value={"count": 17})
+
+    result = await es.get_system_health()
+
+    assert result["status"] == "green"
+    assert result["version"] == "9.1.0"
+    assert result["number_of_nodes"] == 3
+    assert result["active_shards"] == 42
+    assert result["alerts_index_docs"] == 1200
+    assert result["alerts_index_size_bytes"] == 65536
+    assert result["alerts_last_1h"] == 17
+    assert "timestamp" in result
+    es.client.indices.stats.assert_awaited_once_with(index=".alerts-*", metric="docs,store")
+    es.client.count.assert_awaited_once_with(
+        index=".alerts-*",
+        query={"range": {"@timestamp": {"gte": "now-1h"}}},
+    )
+
+
+async def test_get_system_health_partial_failures_return_zeros(es):
+    es.client = AsyncMock()
+    es.client.cluster.health = AsyncMock(return_value={"status": "yellow", "number_of_nodes": 1, "active_shards": 5})
+    es.client.info = AsyncMock(side_effect=RuntimeError("no info"))
+    es.client.indices.stats = AsyncMock(side_effect=RuntimeError("no stats"))
+    es.client.count = AsyncMock(side_effect=RuntimeError("no count"))
+
+    result = await es.get_system_health()
+
+    assert result["status"] == "yellow"
+    assert result["version"] is None
+    assert result["alerts_index_docs"] == 0
+    assert result["alerts_index_size_bytes"] == 0
+    assert result["alerts_last_1h"] == 0
