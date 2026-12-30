@@ -378,3 +378,123 @@ class TestRuleInspectionAndTesting:
         es_service.client.search.side_effect = RuntimeError("boom")
         result = await log_service.test_detection_rule(rule_query="a:b")
         assert result == {"source": "test_detection_rule", "error": "boom"}
+
+
+class TestAlertContextInvestigation:
+    async def test_search_ioc_history_queries_alerts_index(
+        self, log_service: SIEMLogService, es_service: MagicMock
+    ) -> None:
+        result = await log_service.search_ioc_history("1.2.3.4", time_range="14d", limit=25)
+        assert result["source"] == "search_ioc_history"
+        assert result["ioc_value"] == "1.2.3.4"
+        assert result["time_range"] == "14d"
+        assert result["total"] == 1
+        assert len(result["alerts"]) == 1
+        kwargs = es_service.client.search.call_args.kwargs
+        assert kwargs["index"] == ".alerts-*"
+        assert kwargs["size"] == 25
+        should = kwargs["query"]["bool"]["filter"][0]["bool"]["should"]
+        assert {"term": {"source.ip": "1.2.3.4"}} in should
+        assert {"term": {"file.hash.sha256": "1.2.3.4"}} in should
+        assert {"term": {"url.original": "1.2.3.4"}} in should
+        assert {"query_string": {"query": '"1.2.3.4"'}} in should
+
+    async def test_search_ioc_history_clamps_limit_and_handles_error(
+        self, log_service: SIEMLogService, es_service: MagicMock
+    ) -> None:
+        es_service.client.search.side_effect = RuntimeError("es fail")
+        result = await log_service.search_ioc_history("evil.com", limit=9999)
+        assert result == {"source": "search_ioc_history", "error": "es fail"}
+        assert es_service.client.search.call_args.kwargs["size"] == 500
+
+    async def test_get_host_events_matches_host_fields(
+        self, log_service: SIEMLogService, es_service: MagicMock
+    ) -> None:
+        result = await log_service.get_host_events("web-01", time_range="3d", limit=40)
+        assert result["source"] == "get_host_events"
+        assert result["host_id"] == "web-01"
+        assert result["total"] == 1
+        kwargs = es_service.client.search.call_args.kwargs
+        assert kwargs["index"] == "logs-*,.alerts-*"
+        assert kwargs["size"] == 40
+        should = kwargs["query"]["bool"]["filter"][0]["bool"]["should"]
+        assert {"term": {"host.name": "web-01"}} in should
+        assert {"term": {"host.hostname": "web-01"}} in should
+        assert {"term": {"host.id": "web-01"}} in should
+        assert {"term": {"agent.name": "web-01"}} in should
+
+    async def test_get_user_activity_matches_user_fields(
+        self, log_service: SIEMLogService, es_service: MagicMock
+    ) -> None:
+        result = await log_service.get_user_activity("alice", time_range="7d", limit=30)
+        assert result["source"] == "get_user_activity"
+        assert result["user_name"] == "alice"
+        assert result["total"] == 1
+        kwargs = es_service.client.search.call_args.kwargs
+        assert kwargs["index"] == "logs-*,.alerts-*"
+        assert kwargs["size"] == 30
+        should = kwargs["query"]["bool"]["filter"][0]["bool"]["should"]
+        assert {"term": {"user.name": "alice"}} in should
+        assert {"term": {"user.email": "alice"}} in should
+        assert {"term": {"winlog.event_data.TargetUserName": "alice"}} in should
+
+    async def test_get_alert_event_chain_fetches_alert_and_surrounding_events(
+        self, log_service: SIEMLogService, es_service: MagicMock
+    ) -> None:
+        es_service.client.search.side_effect = [
+            {
+                "hits": {
+                    "total": {"value": 1},
+                    "hits": [
+                        {
+                            "_id": "alert-42",
+                            "_source": {
+                                "@timestamp": "2026-12-30T10:00:00Z",
+                                "host": {"name": "web-01"},
+                                "user.name": "alice",
+                                "source": {"ip": "10.0.0.5"},
+                            },
+                        }
+                    ],
+                }
+            },
+            {
+                "hits": {
+                    "total": {"value": 2},
+                    "hits": [
+                        {"_id": "e1", "_source": {"@timestamp": "2026-12-30T09:50:00Z", "event.category": "process"}},
+                        {"_id": "e2", "_source": {"@timestamp": "2026-12-30T10:05:00Z", "event.category": "network"}},
+                    ],
+                }
+            },
+        ]
+
+        result = await log_service.get_alert_event_chain("alert-42", window_minutes=15, limit=50)
+
+        assert result["source"] == "get_alert_event_chain"
+        assert result["alert_id"] == "alert-42"
+        assert result["window_minutes"] == 15
+        assert result["entities"] == {"host.name": "web-01", "user.name": "alice", "source.ip": "10.0.0.5"}
+        assert result["total"] == 2
+        assert len(result["events"]) == 2
+        second_kwargs = es_service.client.search.call_args_list[1].kwargs
+        assert second_kwargs["index"] == "logs-*"
+        assert second_kwargs["size"] == 50
+        filters = second_kwargs["query"]["bool"]["filter"]
+        assert {"terms": {"event.category": ["process", "network", "authentication"]}} in filters
+        assert {"range": {"@timestamp": {"gte": "2026-12-30T09:45:00+00:00", "lte": "2026-12-30T10:15:00+00:00"}}} in filters
+
+    async def test_get_alert_event_chain_not_found(
+        self, log_service: SIEMLogService, es_service: MagicMock
+    ) -> None:
+        es_service.client.search.return_value = {"hits": {"total": {"value": 0}, "hits": []}}
+        result = await log_service.get_alert_event_chain("missing")
+        assert result["source"] == "get_alert_event_chain"
+        assert result["not_found"] is True
+
+    async def test_get_alert_event_chain_disconnected(
+        self, log_service: SIEMLogService, es_service: MagicMock
+    ) -> None:
+        es_service.client = None
+        result = await log_service.get_alert_event_chain("alert-1")
+        assert result == {"source": "get_alert_event_chain", "error": "Elasticsearch client is not connected"}

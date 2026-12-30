@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import structlog
@@ -737,4 +737,217 @@ class SIEMLogService:
             "total_matches": result["total"],
             "count": result["count"],
             "matches": result["logs"],
+        }
+
+    @staticmethod
+    def _extract_alert_attr(source: dict[str, Any], dotted_key: str) -> str | None:
+        raw = source.get(dotted_key)
+        if isinstance(raw, str) and raw.strip():
+            return raw.strip()
+        cur: Any = source
+        for part in dotted_key.split("."):
+            if isinstance(cur, dict) and part in cur:
+                cur = cur[part]
+            else:
+                return None
+        return cur.strip() if isinstance(cur, str) and cur.strip() else None
+
+    async def search_ioc_history(
+        self,
+        ioc_value: str,
+        time_range: str = "30d",
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        """Search historical alerts matching an IOC across ECS fields with query_string fallback."""
+        source = "search_ioc_history"
+        ioc_fields = (
+            ENTITY_FIELD_MAP["ip"]
+            + ENTITY_FIELD_MAP["domain"]
+            + ENTITY_FIELD_MAP["hash"]
+            + ["url.original", "url.full"]
+        )
+        should_clauses: list[dict[str, Any]] = [{"term": {field: ioc_value}} for field in ioc_fields]
+        should_clauses.append({"query_string": {"query": f'"{ioc_value}"'}})
+        filters: list[dict[str, Any]] = [
+            {
+                "bool": {
+                    "should": should_clauses,
+                    "minimum_should_match": 1,
+                }
+            }
+        ]
+        result = await self._run_filtered_search(
+            source=source,
+            index=".alerts-*",
+            filters=filters,
+            time_range=time_range,
+            limit=limit,
+            extra_metadata={"ioc_value": ioc_value},
+        )
+        if "error" in result:
+            return result
+        return {
+            "source": source,
+            "ioc_value": ioc_value,
+            "time_range": time_range,
+            "total": result["total"],
+            "alerts": result["logs"],
+        }
+
+    async def get_host_events(
+        self,
+        host_id: str,
+        time_range: str = "7d",
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        """Retrieve events and alerts associated with a host across logs and alerts."""
+        filters: list[dict[str, Any]] = [
+            {
+                "bool": {
+                    "should": [
+                        {"term": {"host.name": host_id}},
+                        {"term": {"host.hostname": host_id}},
+                        {"term": {"host.id": host_id}},
+                        {"term": {"agent.name": host_id}},
+                    ],
+                    "minimum_should_match": 1,
+                }
+            }
+        ]
+        return await self._run_filtered_search(
+            source="get_host_events",
+            index="logs-*,.alerts-*",
+            filters=filters,
+            time_range=time_range,
+            limit=limit,
+            extra_metadata={"host_id": host_id},
+        )
+
+    async def get_user_activity(
+        self,
+        user_name: str,
+        time_range: str = "7d",
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        """Retrieve activity and alerts associated with a user across logs and alerts."""
+        filters: list[dict[str, Any]] = [
+            {
+                "bool": {
+                    "should": [
+                        {"term": {"user.name": user_name}},
+                        {"term": {"user.email": user_name}},
+                        {"term": {"winlog.event_data.TargetUserName": user_name}},
+                    ],
+                    "minimum_should_match": 1,
+                }
+            }
+        ]
+        return await self._run_filtered_search(
+            source="get_user_activity",
+            index="logs-*,.alerts-*",
+            filters=filters,
+            time_range=time_range,
+            limit=limit,
+            extra_metadata={"user_name": user_name},
+        )
+
+    async def get_alert_event_chain(
+        self,
+        alert_id: str,
+        window_minutes: int = 30,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        """Fetch an alert and retrieve surrounding process/network/auth events within ±window_minutes."""
+        source = "get_alert_event_chain"
+        err = self._check_client(source)
+        if err is not None:
+            return err
+
+        assert self.es_service.client is not None
+        try:
+            alert_resp = await self.es_service.client.search(
+                index=".alerts-*",
+                query={"ids": {"values": [alert_id]}},
+                size=1,
+                timeout=DEFAULT_SEARCH_TIMEOUT,
+            )
+        except Exception as e:  # noqa: BLE001
+            structlog.get_logger().error("get_alert_event_chain_fetch_failed", alert_id=alert_id, error=str(e))
+            return {"source": source, "error": str(e)}
+
+        hits = dict(alert_resp).get("hits", {}).get("hits", [])
+        if not hits:
+            return {"source": source, "error": f"Alert '{alert_id}' not found", "not_found": True}
+
+        alert_src: dict[str, Any] = hits[0].get("_source", {})
+        host_name = self._extract_alert_attr(alert_src, "host.name") or self._extract_alert_attr(
+            alert_src, "host.hostname"
+        )
+        user_name = self._extract_alert_attr(alert_src, "user.name")
+        source_ip = self._extract_alert_attr(alert_src, "source.ip") or self._extract_alert_attr(
+            alert_src, "source.address"
+        )
+        alert_ts = self._extract_alert_attr(alert_src, "@timestamp")
+
+        entity_should: list[dict[str, Any]] = []
+        if host_name:
+            entity_should.append({"term": {"host.name": host_name}})
+        if user_name:
+            entity_should.append({"term": {"user.name": user_name}})
+        if source_ip:
+            entity_should.append({"term": {"source.ip": source_ip}})
+
+        if not entity_should:
+            return {
+                "source": source,
+                "alert_id": alert_id,
+                "window_minutes": window_minutes,
+                "entities": {"host.name": host_name, "user.name": user_name, "source.ip": source_ip},
+                "total": 0,
+                "events": [],
+            }
+
+        safe_window = max(1, window_minutes)
+        filters: list[dict[str, Any]] = [
+            {"bool": {"should": entity_should, "minimum_should_match": 1}},
+            {"terms": {"event.category": ["process", "network", "authentication"]}},
+        ]
+
+        start_iso: str | None = None
+        end_iso: str | None = None
+        if alert_ts:
+            try:
+                dt = datetime.fromisoformat(alert_ts)
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=UTC)
+                start_iso = (dt - timedelta(minutes=safe_window)).isoformat()
+                end_iso = (dt + timedelta(minutes=safe_window)).isoformat()
+                filters.append({"range": {"@timestamp": {"gte": start_iso, "lte": end_iso}}})
+            except ValueError:
+                pass
+
+        clamped_limit = self._clamp_limit(limit)
+        try:
+            events_resp = await self.es_service.client.search(
+                index="logs-*",
+                query={"bool": {"filter": filters}},
+                sort=[{"@timestamp": {"order": "asc", "unmapped_type": "date"}}],
+                size=clamped_limit,
+                timeout=DEFAULT_SEARCH_TIMEOUT,
+            )
+        except Exception as e:  # noqa: BLE001
+            structlog.get_logger().error("get_alert_event_chain_search_failed", alert_id=alert_id, error=str(e))
+            return {"source": source, "error": str(e)}
+
+        events, total = self._extract_hits(dict(events_resp))
+        return {
+            "source": source,
+            "alert_id": alert_id,
+            "alert_timestamp": alert_ts,
+            "window_minutes": safe_window,
+            "time_window": {"gte": start_iso, "lte": end_iso} if start_iso and end_iso else None,
+            "entities": {"host.name": host_name, "user.name": user_name, "source.ip": source_ip},
+            "total": total,
+            "count": len(events),
+            "events": events,
         }
