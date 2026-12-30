@@ -14,6 +14,7 @@ from siphai_core.integrations.external.enrichment import (
     _valid_domain,
     _valid_hash,
     _valid_ip,
+    extract_alert_iocs,
 )
 
 VT_STATS = {"harmless": 20, "malicious": 60, "suspicious": 10, "timeout": 0, "undetected": 10}
@@ -516,3 +517,63 @@ class TestVerdictCalculation:
         # (70*1 + 0*3) / 4 = 17.5 -> benign
         assert service._calculate_verdict(vt=vt, greynoise={"classification": "benign"}) == "benign"
         assert service._risk_score(vt=vt, greynoise={"classification": "benign"}) == pytest.approx(17.5)
+
+
+class TestExtractAlertIOCs:
+    def test_extracts_flat_and_nested_ecs_fields(self):
+        md5 = "a" * 32
+        sha1 = "b" * 40
+        sha256 = "c" * 64
+        proc_sha256 = "d" * 64
+        alert = {
+            "source.ip": "1.2.3.4",
+            "source": {"address": "10.0.0.1"},
+            "destination": {"ip": "5.6.7.8", "domain": "evil.example.com"},
+            "destination.address": "8.8.8.8",
+            "client.ip": "192.168.1.10",
+            "server.ip": "203.0.113.5",
+            "dns": {"question": {"name": "c2.example.org"}},
+            "url.original": "https://evil.example.com/payload",
+            "url": {"full": "http://bad.example.net/dropper"},
+            "file.hash.md5": md5,
+            "file": {"hash": {"sha1": sha1, "sha256": sha256}},
+            "process": {"hash": {"sha256": proc_sha256}},
+        }
+
+        assert extract_alert_iocs(alert) == [
+            {"ioc_type": "ip", "ioc_value": "1.2.3.4"},
+            {"ioc_type": "ip", "ioc_value": "10.0.0.1"},
+            {"ioc_type": "ip", "ioc_value": "5.6.7.8"},
+            {"ioc_type": "ip", "ioc_value": "8.8.8.8"},
+            {"ioc_type": "ip", "ioc_value": "192.168.1.10"},
+            {"ioc_type": "ip", "ioc_value": "203.0.113.5"},
+            {"ioc_type": "domain", "ioc_value": "c2.example.org"},
+            {"ioc_type": "domain", "ioc_value": "evil.example.com"},
+            {"ioc_type": "url", "ioc_value": "https://evil.example.com/payload"},
+            {"ioc_type": "url", "ioc_value": "http://bad.example.net/dropper"},
+            {"ioc_type": "hash", "ioc_value": md5},
+            {"ioc_type": "hash", "ioc_value": sha1},
+            {"ioc_type": "hash", "ioc_value": sha256},
+            {"ioc_type": "hash", "ioc_value": proc_sha256},
+        ]
+
+    def test_deduplicates_preserving_order_and_skips_malformed(self):
+        alert = {
+            "source.ip": "1.2.3.4",
+            "source": {"ip": "1.2.3.4", "address": "not-an-ip"},
+            "destination.ip": ["5.6.7.8", "1.2.3.4", "999.999.1.1"],
+            "dns.question.name": "-invalid.domain",
+            "destination.domain": "ok.example.com",
+            "url.original": "ftp://unsupported.example.com/a",
+            "url.full": "https://ok.example.com/path with spaces",
+            "file.hash.sha256": "xyz",
+        }
+
+        assert extract_alert_iocs(alert) == [
+            {"ioc_type": "ip", "ioc_value": "1.2.3.4"},
+            {"ioc_type": "ip", "ioc_value": "5.6.7.8"},
+            {"ioc_type": "domain", "ioc_value": "ok.example.com"},
+        ]
+
+    def test_empty_alert_returns_empty_list(self):
+        assert extract_alert_iocs({}) == []
