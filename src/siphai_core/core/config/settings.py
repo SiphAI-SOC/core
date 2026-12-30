@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     elasticsearch_case_password: str | None = None
     # Case oluşturulurken created_by.profile_uid olarak yazılan kullanıcı profil UID'si
     elasticsearch_profile_uid: str | None = None
+    # Optional override for the Kibana cases index (auto-discovers .kibana_alerting_cases* when unset)
+    elasticsearch_case_index: str | None = None
 
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""

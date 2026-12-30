@@ -345,6 +345,29 @@ async def test_update_alert_status_success(es):
     _, kwargs = es.client.update.call_args
     assert kwargs["refresh"] == "wait_for"
     assert kwargs["index"] == ".alerts-x"
+    assert kwargs["doc"]["kibana.alert.workflow_status"] == "closed"
+
+
+@pytest.mark.parametrize(
+    ("input_status", "expected_written"),
+    [
+        ("open", "open"),
+        ("acknowledged", "acknowledged"),
+        ("in-progress", "in-progress"),
+        ("closed", "closed"),
+        ("new", "open"),
+        ("in_progress", "in-progress"),
+        ("resolved", "closed"),
+        ("false_positive", "closed"),
+    ],
+)
+async def test_update_alert_status_normalizes_aliases(es, input_status, expected_written):
+    es.client = AsyncMock()
+    es.client.search = AsyncMock(return_value={"hits": {"hits": [{"_index": ".alerts-x"}]}})
+    es.client.update = AsyncMock(return_value={})
+    assert await es.update_alert_status("a1", input_status) is True
+    _, kwargs = es.client.update.call_args
+    assert kwargs["doc"]["kibana.alert.workflow_status"] == expected_written
 
 
 async def test_update_alert_status_not_found(es):

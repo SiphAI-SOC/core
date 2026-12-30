@@ -25,6 +25,7 @@ from siphai_core.core.models.schemas import (
     CaseStatus,
     EnrichmentRequest,
     IOCType,
+    normalize_alert_status,
 )
 
 # --- Enum / ES bridges --------------------------------------------------------
@@ -41,6 +42,28 @@ def test_case_status_es_bridge():
     assert CASE_STATUS_TO_ES[CaseStatus.OPEN] == 0
     assert CASE_STATUS_TO_ES[CaseStatus.CLOSED] == 20
     assert ES_TO_CASE_STATUS[10] == CaseStatus.IN_PROGRESS
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("open", "open"),
+        ("acknowledged", "acknowledged"),
+        ("in-progress", "in-progress"),
+        ("closed", "closed"),
+        ("OPEN", "open"),
+        ("  In-Progress ", "in-progress"),
+        ("new", "open"),
+        ("in_progress", "in-progress"),
+        ("resolved", "closed"),
+        ("false_positive", "closed"),
+        ("FALSE_POSITIVE", "closed"),
+        ("bogus", None),
+        ("", None),
+    ],
+)
+def test_normalize_alert_status(raw, expected):
+    assert normalize_alert_status(raw) == expected
 
 
 # --- Alert.parse_es_fields ----------------------------------------------------

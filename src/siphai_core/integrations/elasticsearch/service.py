@@ -8,6 +8,7 @@ from elasticsearch import AsyncElasticsearch
 from elasticsearch.exceptions import ConflictError, NotFoundError
 
 from siphai_core.core.config.settings import Settings
+from siphai_core.core.models.schemas import AlertWorkflowStatus, normalize_alert_status
 
 # alert_provider.py'deki ALERTS_INDEX ile aynı olmalı — circular import
 # yüzünden oradan import edemiyoruz, buraya da tanımlıyoruz.
@@ -154,7 +155,7 @@ class ElasticsearchService:
 
         return source
 
-    VALID_STATUSES: ClassVar[set[str]] = {"new", "in_progress", "resolved", "false_positive"}
+    VALID_STATUSES: ClassVar[set[str]] = {s.value for s in AlertWorkflowStatus}
 
     async def update_alert_status(
         self,
@@ -162,10 +163,11 @@ class ElasticsearchService:
         new_status: str,
         comment: str | None = None,
     ) -> bool:
-        """Alert'in durumunu (new/in_progress/resolved/false_positive) günceller."""
+        """Alert'in durumunu canonical Kibana status'üne günceller (legacy alias desteklenir)."""
         assert self.client is not None
 
-        if new_status not in self.VALID_STATUSES:
+        canonical_status = normalize_alert_status(new_status)
+        if canonical_status is None:
             structlog.get_logger().error(
                 "invalid_alert_status",
                 new_status=new_status,
@@ -179,7 +181,7 @@ class ElasticsearchService:
             return False
 
         doc: dict[str, Any] = {
-            "kibana.alert.workflow_status": new_status,
+            "kibana.alert.workflow_status": canonical_status,
             "kibana.alert.workflow_status_update_timestamp": datetime.now(UTC).isoformat(),
         }
         if comment:
@@ -199,7 +201,7 @@ class ElasticsearchService:
             structlog.get_logger().error("update_alert_status_failed", alert_id=alert_id, error=str(e))
             return False
 
-        structlog.get_logger().info("alert_status_updated", alert_id=alert_id, new_status=new_status)
+        structlog.get_logger().info("alert_status_updated", alert_id=alert_id, new_status=canonical_status)
         return True
 
     async def add_alert_tags(

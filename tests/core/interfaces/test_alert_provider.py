@@ -101,6 +101,23 @@ class TestSearchAlerts:
         ]
         assert result["total"] == 2
 
+    async def test_assignee_filter_matches_assignee_ids_or_tag(self, provider, es_service):
+        es_service.client.search.return_value = make_search_response([], 0)
+
+        await provider.search_alerts(assignee="alice")
+
+        _, kwargs = es_service.client.search.call_args
+        filters = kwargs["query"]["bool"]["filter"]
+        assert {
+            "bool": {
+                "should": [
+                    {"term": {"kibana.alert.workflow_assignee_ids": "alice"}},
+                    {"term": {"kibana.alert.workflow_tags": "assignee:alice"}},
+                ],
+                "minimum_should_match": 1,
+            }
+        } in filters
+
 
 class TestGetAlertById:
     async def test_found_returns_merged_source_with_id(self, provider, es_service):
