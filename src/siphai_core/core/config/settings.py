@@ -41,9 +41,17 @@ class Settings(BaseSettings):
 
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
+    slack_webhook_url: str = ""
     virustotal_api_key: str = ""
     abuseipdb_api_key: str = ""
     greynoise_api_key: str = ""
+    otx_api_key: str = ""
+    hibp_api_key: str = ""
+    nvd_api_key: str = ""
+    wazuh_api_url: str = ""
+    wazuh_api_username: str = ""
+    wazuh_api_password: str = ""
+    wazuh_verify_ssl: bool = False
     openai_api_key: str = ""
     openai_model: str = "gpt-4o"
 
