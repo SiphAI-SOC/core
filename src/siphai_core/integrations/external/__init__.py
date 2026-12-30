@@ -10,3 +10,8 @@ def status_error(status_code: int) -> str:
     if status_code >= 500:
         return "http_5xx"
     return "http_4xx"
+
+
+from siphai_core.integrations.external.ti_extras import ThreatIntelExtrasService
+
+__all__ = ["ThreatIntelExtrasService", "status_error"]
