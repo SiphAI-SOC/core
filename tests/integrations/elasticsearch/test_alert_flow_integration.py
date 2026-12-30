@@ -27,6 +27,16 @@ async def es_service() -> ElasticsearchService:
 @pytest.fixture
 async def seeded_alert(es_service):
     client = es_service.client
+    if not await client.indices.exists(index=TEST_ALERTS_INDEX):
+        await client.indices.create(
+            index=TEST_ALERTS_INDEX,
+            mappings={
+                "properties": {
+                    "kibana.alert.severity": {"type": "keyword"},
+                    "kibana.alert.workflow_status": {"type": "keyword"},
+                }
+            },
+        )
     marker = f"issue22-{uuid4().hex[:8]}"
     resp = await client.index(
         index=TEST_ALERTS_INDEX,

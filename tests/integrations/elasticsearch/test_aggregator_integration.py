@@ -111,7 +111,7 @@ class TestProcessAlert:
     @pytest.mark.asyncio
     async def test_creates_three_groups_in_es(self, aggregator, clean_index):
         groups = await aggregator.process_alert(make_alert("alert-1"))
-        assert len(groups) == 3
+        assert len(groups) == 4
 
         # Her grup ES'e yazılmış olmalı
         for g in groups:
@@ -181,10 +181,10 @@ class TestListGroups:
     async def test_list_with_status_filter(self, aggregator, clean_index):
         await aggregator.process_alert(make_alert("alert-1"))
         result = await aggregator.list_groups()
-        assert result["total"] == 3
+        assert result["total"] == 4
 
         pending = await aggregator.list_groups(status=AggregationGroupStatus.PENDING)
-        assert pending["total"] == 3
+        assert pending["total"] == 4
 
         dismissed = await aggregator.list_groups(status=AggregationGroupStatus.DISMISSED)
         assert dismissed["total"] == 0

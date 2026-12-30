@@ -4,7 +4,7 @@ from uuid import uuid4
 import pytest
 
 from siphai_core.core.config.settings import get_settings
-from siphai_core.core.interfaces.case_provider import CASE_INDEX, ElasticsearchCaseProvider
+from siphai_core.core.interfaces.case_provider import ElasticsearchCaseProvider
 from siphai_core.integrations.elasticsearch.service import ElasticsearchService
 
 pytestmark = [
@@ -52,7 +52,8 @@ async def test_case_flow(es_service):
         assert any(c.get("_id") == case_id or c.get("id") == case_id for c in listed["cases"])
     finally:
         client = es_service.case_client
-        await client.delete(index=CASE_INDEX, id=case_id, ignore=[404])
+        case_index = await provider._resolve_case_index()
+        await client.delete(index=case_index, id=case_id, ignore=[404])
         await client.delete_by_query(
             index=".cases-attachments",
             query={"term": {"case.id": case_id}},
