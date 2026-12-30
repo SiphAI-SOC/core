@@ -37,6 +37,7 @@ def es_service():
     service.settings.elasticsearch_case_password = None
     service.settings.elasticsearch_username = "test-user"
     service.settings.elasticsearch_profile_uid = ""
+    service.settings.elasticsearch_case_index = None
 
     # case_client property'si: credentials yoksa ana client'ı döndürsün
     service.case_client = service.client
@@ -382,3 +383,123 @@ class TestClientProperty:
         with pytest.raises(RuntimeError):
             await provider.update_case_status("c-1", status=10)
         assert es_service.client.update.await_count == ElasticsearchCaseProvider.MAX_COUNTER_ATTEMPTS
+
+
+class TestResolveCaseIndex:
+    async def test_uses_configured_setting(self, provider, es_service):
+        es_service.settings.elasticsearch_case_index = ".kibana_alerting_cases_custom"
+        assert await provider._resolve_case_index() == ".kibana_alerting_cases_custom"
+
+    async def test_discovers_via_get_alias(self, provider, es_service):
+        es_service.client.indices.get_alias = AsyncMock(
+            return_value={".kibana_alerting_cases_9.5.0_001": {}, ".kibana_alerting_cases_9.6.0_001": {}}
+        )
+        assert await provider._resolve_case_index() == ".kibana_alerting_cases_9.6.0_001"
+        # Cached on subsequent calls
+        es_service.client.indices.get_alias.reset_mock()
+        assert await provider._resolve_case_index() == ".kibana_alerting_cases_9.6.0_001"
+        es_service.client.indices.get_alias.assert_not_called()
+
+    async def test_discovers_via_indices_get_fallback(self, provider, es_service):
+        es_service.client.indices.get_alias = AsyncMock(side_effect=RuntimeError("no alias"))
+        es_service.client.indices.get = AsyncMock(return_value={".kibana_alerting_cases_9.6.0_001": {}})
+        assert await provider._resolve_case_index() == ".kibana_alerting_cases_9.6.0_001"
+
+    async def test_falls_back_to_default_case_index(self, provider, es_service):
+        es_service.client.indices.get_alias = AsyncMock(return_value={})
+        es_service.client.indices.get = AsyncMock(return_value={})
+        assert await provider._resolve_case_index() == CASE_INDEX
+
+
+class TestLinkAlertsToCase:
+    async def test_empty_alert_ids_is_noop(self, provider, es_service):
+        assert await provider.link_alerts_to_case("c-1", []) is True
+        es_service.client.get.assert_not_called()
+
+    async def test_appends_deduped_alert_references(self, provider, es_service):
+        es_service.client.get.return_value = {
+            "_source": {"references": [{"id": "a1", "type": "alert", "name": ""}]},
+            "_seq_no": 4,
+            "_primary_term": 2,
+        }
+        assert await provider.link_alerts_to_case("c-1", ["a1", "a2", "a2", "a3"]) is True
+        _, kwargs = es_service.client.update.call_args
+        assert kwargs["doc"]["references"] == [
+            {"id": "a1", "type": "alert", "name": ""},
+            {"id": "a2", "type": "alert", "name": ""},
+            {"id": "a3", "type": "alert", "name": ""},
+        ]
+        assert kwargs["if_seq_no"] == 4
+        assert kwargs["if_primary_term"] == 2
+        assert kwargs["refresh"] == "wait_for"
+
+    async def test_all_duplicates_is_noop(self, provider, es_service):
+        es_service.client.get.return_value = {
+            "_source": {"references": [{"id": "a1", "type": "alert", "name": ""}]},
+            "_seq_no": 4,
+            "_primary_term": 2,
+        }
+        assert await provider.link_alerts_to_case("c-1", ["a1"]) is True
+        es_service.client.update.assert_not_called()
+
+    async def test_missing_case_returns_false(self, provider, es_service):
+        es_service.client.get.side_effect = not_found_error()
+        assert await provider.link_alerts_to_case("missing", ["a1"]) is False
+
+    async def test_conflict_retries_then_succeeds(self, provider, es_service):
+        es_service.client.get.side_effect = [
+            {"_source": {"references": []}, "_seq_no": 1, "_primary_term": 1},
+            {"_source": {"references": [{"id": "a0", "type": "alert", "name": ""}]}, "_seq_no": 2, "_primary_term": 1},
+        ]
+        es_service.client.update.side_effect = [conflict_error(), {}]
+        assert await provider.link_alerts_to_case("c-1", ["a1"]) is True
+        assert es_service.client.update.await_count == 2
+
+
+class TestUpdateCase:
+    async def test_noop_when_all_fields_none(self, provider, es_service):
+        assert await provider.update_case("c-1") is True
+        es_service.client.get.assert_not_called()
+
+    async def test_invalid_status_raises(self, provider, es_service):
+        with pytest.raises(ValueError, match="invalid case status"):
+            await provider.update_case("c-1", status=999)
+
+    async def test_updates_tags_verdict_and_status(self, provider, es_service):
+        es_service.client.get.return_value = {
+            "_source": {"cases": {"status": 0}},
+            "_seq_no": 7,
+            "_primary_term": 3,
+        }
+        assert await provider.update_case("c-1", status=10, tags=["t1", "t2"], verdict="true_positive") is True
+        _, kwargs = es_service.client.update.call_args
+        cases_doc = kwargs["doc"]["cases"]
+        assert cases_doc["status"] == 10
+        assert cases_doc["tags"] == ["t1", "t2"]
+        assert cases_doc["verdict"] == "true_positive"
+        datetime.fromisoformat(cases_doc["in_progress_at"])
+        datetime.fromisoformat(cases_doc["updated_at"])
+        assert kwargs["if_seq_no"] == 7
+        assert kwargs["if_primary_term"] == 3
+
+
+class TestListComments:
+    async def test_queries_cases_attachments_chronologically(self, provider, es_service):
+        hits = [
+            {"_id": "att-1", "_source": {"attachment": {"comment": "first", "type": "comment"}}},
+            {"_id": "att-2", "_source": {"attachment": {"comment": "second", "type": "comment"}}},
+        ]
+        es_service.client.search.return_value = make_search_response(hits, 2)
+
+        comments = await provider.list_comments("c-1", page=2, page_size=10)
+
+        assert len(comments) == 2
+        assert comments[0]["_id"] == "att-1"
+        _, kwargs = es_service.client.search.call_args
+        assert kwargs["index"] == ".cases-attachments"
+        assert kwargs["from_"] == 10
+        assert kwargs["size"] == 10
+        assert kwargs["sort"] == [{"created_at": {"order": "asc"}}]
+        filters = kwargs["query"]["bool"]["filter"]
+        assert {"term": {"case.id": "c-1"}} in filters
+        assert {"term": {"attachment.type": "comment"}} in filters

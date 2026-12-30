@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     # structlog renderer: "json" | "console" | None (None -> based on debug; see SiphAI-SOC/docs design/software/logging.md)
     log_format: str | None = None
+    # structlog output stream: "stderr" | "stdout" (default stderr so MCP stdio transport is never polluted)
+    log_stream: str = "stderr"
     elasticsearch_host: str = "http://localhost:9200"
     elasticsearch_username: str = "elastic"
     elasticsearch_password: str = "changeme"
@@ -34,6 +36,8 @@ class Settings(BaseSettings):
     elasticsearch_case_password: str | None = None
     # Case oluşturulurken created_by.profile_uid olarak yazılan kullanıcı profil UID'si
     elasticsearch_profile_uid: str | None = None
+    # Optional override for the Kibana cases index (auto-discovers .kibana_alerting_cases* when unset)
+    elasticsearch_case_index: str | None = None
 
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""

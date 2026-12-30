@@ -8,6 +8,7 @@ from elasticsearch import AsyncElasticsearch
 from elasticsearch.exceptions import ConflictError, NotFoundError
 
 from siphai_core.core.config.settings import Settings
+from siphai_core.core.models.schemas import AlertWorkflowStatus, normalize_alert_status
 
 # alert_provider.py'deki ALERTS_INDEX ile aynı olmalı — circular import
 # yüzünden oradan import edemiyoruz, buraya da tanımlıyoruz.
@@ -45,11 +46,12 @@ class ElasticsearchService:
 
         # An empty string may come from .env as if it were provided; normalize it to None.
         ca_certs = self.settings.elasticsearch_ca_certs or None
+        tls_kwargs: dict[str, Any] = {"ca_certs": ca_certs} if ca_certs is not None else {}
 
         return AsyncElasticsearch(
             hosts=[self.settings.elasticsearch_host],
-            ca_certs=ca_certs,
             verify_certs=ca_certs is not None,
+            **tls_kwargs,
             **auth_kwargs,
         )
 
@@ -72,7 +74,7 @@ class ElasticsearchService:
             await self._case_client.close()
             self._case_client = None
 
-    async def health_check(self) -> dict:
+    async def health_check(self) -> dict[str, Any]:
         if not self.client:
             return {"status": "disconnected"}
 
@@ -104,7 +106,7 @@ class ElasticsearchService:
                 hint="ELASTICSEARCH_CASE_USERNAME/PASSWORD not set; case writes may fail with 403",
             )
             self._case_client_fallback_warned = True
-        return self.client
+        return self.client  # type: ignore[return-value]  # may be None before connect(); callers/tests expect fallback identity
 
     # search_alerts() ve get_alert_by_id(): siphai_core/core/interfaces/alert_provider.py
     # içindeki ElasticsearchAlertProvider'da implemente edildi.
@@ -126,7 +128,7 @@ class ElasticsearchService:
         hits = response["hits"]["hits"]
         if not hits:
             return None
-        return hits[0]["_index"]
+        return str(hits[0]["_index"])
 
     async def get_alert_fields(self, alert_id: str) -> dict[str, Any] | None:
         """Bir alert'in ham ES _source verisini döndürür (mapping schemas.py tarafında yapılır)."""
@@ -154,7 +156,7 @@ class ElasticsearchService:
 
         return source
 
-    VALID_STATUSES: ClassVar[set[str]] = {"new", "in_progress", "resolved", "false_positive"}
+    VALID_STATUSES: ClassVar[set[str]] = {s.value for s in AlertWorkflowStatus}
 
     async def update_alert_status(
         self,
@@ -162,10 +164,11 @@ class ElasticsearchService:
         new_status: str,
         comment: str | None = None,
     ) -> bool:
-        """Alert'in durumunu (new/in_progress/resolved/false_positive) günceller."""
+        """Alert'in durumunu canonical Kibana status'üne günceller (legacy alias desteklenir)."""
         assert self.client is not None
 
-        if new_status not in self.VALID_STATUSES:
+        canonical_status = normalize_alert_status(new_status)
+        if canonical_status is None:
             structlog.get_logger().error(
                 "invalid_alert_status",
                 new_status=new_status,
@@ -179,7 +182,7 @@ class ElasticsearchService:
             return False
 
         doc: dict[str, Any] = {
-            "kibana.alert.workflow_status": new_status,
+            "kibana.alert.workflow_status": canonical_status,
             "kibana.alert.workflow_status_update_timestamp": datetime.now(UTC).isoformat(),
         }
         if comment:
@@ -199,7 +202,7 @@ class ElasticsearchService:
             structlog.get_logger().error("update_alert_status_failed", alert_id=alert_id, error=str(e))
             return False
 
-        structlog.get_logger().info("alert_status_updated", alert_id=alert_id, new_status=new_status)
+        structlog.get_logger().info("alert_status_updated", alert_id=alert_id, new_status=canonical_status)
         return True
 
     async def add_alert_tags(

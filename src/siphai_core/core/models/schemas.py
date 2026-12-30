@@ -19,6 +19,30 @@ class AlertWorkflowStatus(str, Enum):
     CLOSED = "closed"
 
 
+_LEGACY_ALERT_STATUS_MAP: dict[str, AlertWorkflowStatus] = {
+    "new": AlertWorkflowStatus.OPEN,
+    "in_progress": AlertWorkflowStatus.IN_PROGRESS,
+    "resolved": AlertWorkflowStatus.CLOSED,
+    "false_positive": AlertWorkflowStatus.CLOSED,
+}
+
+
+def normalize_alert_status(status: str) -> str | None:
+    """Normalize canonical Kibana statuses and legacy aliases to canonical values.
+
+    Returns the canonical ``AlertWorkflowStatus`` string value, or ``None`` if
+    ``status`` is not a recognized canonical value or legacy alias.
+    """
+    normalized = status.strip().lower()
+    if not normalized:
+        return None
+    try:
+        return AlertWorkflowStatus(normalized).value
+    except ValueError:
+        alias = _LEGACY_ALERT_STATUS_MAP.get(normalized)
+        return alias.value if alias is not None else None
+
+
 class AlertSeverity(str, Enum):
     LOW = "low"
     MEDIUM = "medium"

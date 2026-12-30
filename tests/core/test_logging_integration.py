@@ -51,7 +51,7 @@ async def test_logging_integrated_with_live_es(capsys: pytest.CaptureFixture[str
     await es.health_check()
     await es.close()
 
-    out = capsys.readouterr().out
+    out = capsys.readouterr().err
     records = [json.loads(line) for line in out.strip().splitlines() if line.strip()]
 
     events = [r["event"] for r in records]
@@ -76,7 +76,7 @@ async def test_censor_masks_credentials_in_live_session(capsys: pytest.CaptureFi
     )
     await es.close()
 
-    records = [json.loads(line) for line in capsys.readouterr().out.strip().splitlines() if line.strip()]
+    records = [json.loads(line) for line in capsys.readouterr().err.strip().splitlines() if line.strip()]
     demo = next(r for r in records if r["event"] == "demo_with_creds")
     assert demo["password"] == "***"
     assert demo["api_key"] == "***"

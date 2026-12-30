@@ -19,6 +19,7 @@ class AlertProvider(ABC):
         status: str | None = None,
         time_range_start: str | None = None,
         time_range_end: str | None = None,
+        assignee: str | None = None,
         page: int = 1,
         page_size: int = 50,
     ) -> dict[str, Any]:
@@ -61,6 +62,7 @@ class ElasticsearchAlertProvider(AlertProvider):
         status: str | None,
         time_range_start: str | None,
         time_range_end: str | None,
+        assignee: str | None = None,
     ) -> dict[str, Any]:
         """Filtrelerden Elasticsearch bool query'si kurar."""
         filters: list[dict[str, Any]] = []
@@ -79,6 +81,18 @@ class ElasticsearchAlertProvider(AlertProvider):
             filters.append({"term": {"kibana.alert.severity": severity}})
         if status:
             filters.append({"term": {"kibana.alert.workflow_status": status}})
+        if assignee:
+            filters.append(
+                {
+                    "bool": {
+                        "should": [
+                            {"term": {"kibana.alert.workflow_assignee_ids": assignee}},
+                            {"term": {"kibana.alert.workflow_tags": f"assignee:{assignee}"}},
+                        ],
+                        "minimum_should_match": 1,
+                    }
+                }
+            )
 
         # hiç filtre yoksa tüm dokümanları kapsayan match_all kullan
         query: dict[str, Any] = {"bool": {"filter": filters}} if filters else {"match_all": {}}
@@ -101,11 +115,20 @@ class ElasticsearchAlertProvider(AlertProvider):
         status: str | None = None,
         time_range_start: str | None = None,
         time_range_end: str | None = None,
+        assignee: str | None = None,
         page: int = 1,
         page_size: int = 50,
     ) -> dict[str, Any]:
-        query = self._build_query(kql_query, severity, status, time_range_start, time_range_end)
+        query = self._build_query(
+            kql_query,
+            severity,
+            status,
+            time_range_start,
+            time_range_end,
+            assignee=assignee,
+        )
 
+        assert self.es.client is not None
         response = await self.es.client.search(
             index=ALERTS_INDEX,
             query=query,
@@ -123,6 +146,7 @@ class ElasticsearchAlertProvider(AlertProvider):
     async def get_alert_by_id(self, alert_id: str) -> dict[str, Any] | None:
         # index="alerts-*" wildcard olduğu için client.get() kullanılamıyor
         # (get API wildcard desteklemiyor), bu yüzden ids query ile search() kullanılıyor
+        assert self.es.client is not None
         response = await self.es.client.search(
             index=ALERTS_INDEX,
             query={"ids": {"values": [alert_id]}},

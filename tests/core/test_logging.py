@@ -5,6 +5,7 @@ Does not touch cluster/external APIs — purely unit tests.
 """
 
 import json
+import sys
 from collections.abc import Generator
 from typing import Any
 
@@ -34,8 +35,8 @@ def settings(**overrides: Any) -> Settings:
 
 
 def captured(capsys: pytest.CaptureFixture[str]) -> list[dict[str, Any]]:
-    """Parse stdout JSON lines printed by capsys into a list of dicts."""
-    out = capsys.readouterr().out
+    """Parse stderr JSON lines printed by capsys into a list of dicts."""
+    out = capsys.readouterr().err
     return [json.loads(line) for line in out.strip().splitlines() if line.strip()]
 
 
@@ -80,7 +81,9 @@ def test_console_output_when_debug(capsys: pytest.CaptureFixture[str]) -> None:
     setup_logging(settings(debug=True))
     structlog.get_logger().info("hello")
 
-    out = capsys.readouterr().out
+    captured_io = capsys.readouterr()
+    assert captured_io.out == ""
+    out = captured_io.err
     # ConsoleRenderer produces colored/human-readable output; not a JSON line.
     assert "hello" in out
     assert not out.strip().startswith("{")
@@ -166,3 +169,38 @@ def test_censor_runs_in_pipeline(capsys: pytest.CaptureFixture[str]) -> None:
     print(f"censored log: {record}")  # pytest -s ile görünür
     assert record["password"] == "***"
     assert record["host"] == "es"
+
+
+# --- Stream selection -----------------------------------------------------------
+
+
+def test_default_stream_is_stderr(capsys: pytest.CaptureFixture[str]) -> None:
+    setup_logging(settings())
+    structlog.get_logger().info("to_stderr")
+
+    captured_io = capsys.readouterr()
+    assert captured_io.out == ""
+    assert json.loads(captured_io.err.strip())["event"] == "to_stderr"
+
+
+def test_log_stream_stdout(capsys: pytest.CaptureFixture[str]) -> None:
+    setup_logging(settings(log_stream="stdout"))
+    structlog.get_logger().info("to_stdout")
+
+    captured_io = capsys.readouterr()
+    assert captured_io.err == ""
+    assert json.loads(captured_io.out.strip())["event"] == "to_stdout"
+
+
+def test_explicit_stream_overrides_setting(capsys: pytest.CaptureFixture[str]) -> None:
+    setup_logging(settings(log_stream="stderr"), stream=sys.stdout)
+    structlog.get_logger().info("explicit_stdout")
+
+    captured_io = capsys.readouterr()
+    assert captured_io.err == ""
+    assert json.loads(captured_io.out.strip())["event"] == "explicit_stdout"
+
+
+def test_setup_logging_rejects_invalid_log_stream() -> None:
+    with pytest.raises(ValueError, match="invalid log_stream"):
+        setup_logging(settings(log_stream="file"))
