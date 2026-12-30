@@ -110,8 +110,9 @@ class ElasticsearchCaseProvider(CaseProvider):
         for getter in (self.client.indices.get_alias, self.client.indices.get):
             try:
                 result = await getter(index=pattern)
-                if isinstance(result, dict) and result:
-                    resolved = max(str(name) for name in result)
+                body = result.body if hasattr(result, "body") else result
+                if isinstance(body, dict) and body:
+                    resolved = max(str(name) for name in body)
                     self._case_index = resolved
                     return self._case_index
             except Exception as exc:  # noqa: BLE001

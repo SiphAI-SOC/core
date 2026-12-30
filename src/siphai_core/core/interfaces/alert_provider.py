@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from typing import Any
 
+from siphai_core.core.models.schemas import normalize_alert_status
 from siphai_core.integrations.elasticsearch.service import ElasticsearchService
 
 # Kibana'nın rule tipi bağımsız (security, observability threshold, vb.) tüm
@@ -80,7 +81,11 @@ class ElasticsearchAlertProvider(AlertProvider):
         if severity:
             filters.append({"term": {"kibana.alert.severity": severity}})
         if status:
-            filters.append({"term": {"kibana.alert.workflow_status": status}})
+            normalized = normalize_alert_status(status)
+            if normalized and normalized != status:
+                filters.append({"terms": {"kibana.alert.workflow_status": [status, normalized]}})
+            else:
+                filters.append({"term": {"kibana.alert.workflow_status": normalized or status}})
         if assignee:
             filters.append(
                 {
