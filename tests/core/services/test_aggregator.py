@@ -388,3 +388,88 @@ class TestFindOpenGroup:
 class TestIndex:
     def test_index_name(self):
         assert AGGREGATION_INDEX == "siphai-aggregation-groups"
+
+
+# === escalate_to_case tests ===
+
+
+class TestEscalateToCase:
+    @pytest.mark.asyncio
+    async def test_escalate_to_case_success(self, aggregator):
+        group_doc = {
+            "_id": "grp-1",
+            "_seq_no": 3,
+            "_primary_term": 1,
+            "_source": {
+                "id": "grp-1",
+                "name": "SSH Brute Force — 1.2.3.4",
+                "strategy": "attribute",
+                "match_criteria": {"match_key": "attribute:1.2.3.4:SSH Brute Force"},
+                "alert_ids": ["a1", "a2"],
+                "alert_count": 2,
+                "severity": "high",
+                "status": "pending",
+                "created_at": datetime.now(UTC).isoformat(),
+                "updated_at": datetime.now(UTC).isoformat(),
+            },
+        }
+        aggregator.es.case_client.get.return_value = group_doc
+        case_provider = AsyncMock()
+        case_provider.create_case.return_value = {"id": "case-99", "title": "SSH Brute Force — 1.2.3.4"}
+
+        result = await aggregator.escalate_to_case("grp-1", case_provider, author="analyst-1")
+
+        assert result == {
+            "group_id": "grp-1",
+            "case": {"id": "case-99", "title": "SSH Brute Force — 1.2.3.4"},
+            "status": "escalated",
+        }
+        case_provider.create_case.assert_awaited_once()
+        _, call_kwargs = case_provider.create_case.call_args
+        assert call_kwargs["severity"] == 20  # high -> 20
+        assert call_kwargs["alert_ids"] == ["a1", "a2"]
+        assert call_kwargs["author"] == "analyst-1"
+        update_kwargs = aggregator.es.case_client.update.call_args.kwargs
+        assert update_kwargs["doc"]["status"] == "escalated"
+        assert update_kwargs["if_seq_no"] == 3
+        assert update_kwargs["if_primary_term"] == 1
+
+    @pytest.mark.asyncio
+    async def test_escalate_to_case_not_found(self, aggregator):
+        from elasticsearch.exceptions import NotFoundError
+
+        aggregator.es.case_client.get.side_effect = NotFoundError("not_found", MagicMock(), {})
+        case_provider = AsyncMock()
+
+        result = await aggregator.escalate_to_case("missing", case_provider, author="analyst-1")
+
+        assert result == {"source": "escalate_to_case", "error": "not_found"}
+        case_provider.create_case.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_escalate_to_case_does_not_update_on_create_error(self, aggregator):
+        group_doc = {
+            "_id": "grp-2",
+            "_seq_no": 1,
+            "_primary_term": 1,
+            "_source": {
+                "id": "grp-2",
+                "name": "Window group",
+                "strategy": "time_window",
+                "match_criteria": {"match_key": "time_window:x"},
+                "alert_ids": ["a1"],
+                "alert_count": 1,
+                "severity": None,
+                "status": "pending",
+                "created_at": datetime.now(UTC).isoformat(),
+                "updated_at": datetime.now(UTC).isoformat(),
+            },
+        }
+        aggregator.es.case_client.get.return_value = group_doc
+        case_provider = AsyncMock()
+        case_provider.create_case.return_value = {"source": "case_provider", "error": "forbidden"}
+
+        result = await aggregator.escalate_to_case("grp-2", case_provider, author="analyst-1")
+
+        assert result == {"source": "escalate_to_case", "error": "forbidden"}
+        aggregator.es.case_client.update.assert_not_called()

@@ -13,8 +13,10 @@ from elasticsearch.exceptions import NotFoundError
 
 from siphai_core.core.config.settings import get_settings
 from siphai_core.core.interfaces.alert_provider import AlertProvider
+from siphai_core.core.interfaces.case_provider import CaseProvider
 from siphai_core.core.models.schemas import (
     ES_TO_SEVERITY,
+    SEVERITY_TO_ES,
     AggregationConfig,
     AggregationGroup,
     AggregationGroupStatus,
@@ -467,6 +469,77 @@ class AggregatorService:
             return False
         except ConflictError:
             return False
+
+    async def escalate_to_case(
+        self,
+        group_id: str,
+        case_provider: CaseProvider,
+        author: str,
+    ) -> dict[str, Any]:
+        """Escalate an aggregation group to a case and mark it ESCALATED under OCC."""
+        await self._ensure_index()
+        group = await self._get_group_from_es(group_id)
+        if group is None:
+            return {"source": "escalate_to_case", "error": "not_found"}
+
+        severity_enum = group.severity if group.severity is not None else AlertSeverity.MEDIUM
+        es_severity = SEVERITY_TO_ES[severity_enum]
+        description = (
+            f"Escalated from aggregation group {group.id} "
+            f"(strategy={group.strategy.value}, alert_count={group.alert_count})."
+        )
+
+        try:
+            created_case = await case_provider.create_case(
+                title=group.name,
+                description=description,
+                severity=es_severity,
+                alert_ids=group.alert_ids,
+                author=author,
+            )
+        except Exception as e:  # noqa: BLE001
+            structlog.get_logger().error("escalate_to_case_create_failed", group_id=group_id, error=str(e))
+            return {"source": "escalate_to_case", "error": str(e)}
+
+        if isinstance(created_case, dict) and "error" in created_case:
+            return {"source": "escalate_to_case", "error": str(created_case["error"])}
+
+        updated = False
+        for _attempt in range(self.MAX_ATTEMPTS):
+            try:
+                current = await self._client.get(index=AGGREGATION_INDEX, id=group_id)
+                await self._client.update(
+                    index=AGGREGATION_INDEX,
+                    id=group_id,
+                    doc={
+                        "status": AggregationGroupStatus.ESCALATED.value,
+                        "updated_at": datetime.now(UTC).isoformat(),
+                    },
+                    if_seq_no=current["_seq_no"],
+                    if_primary_term=current["_primary_term"],
+                    refresh="wait_for",
+                )
+                updated = True
+                break
+            except ConflictError:
+                continue
+            except NotFoundError:
+                return {"source": "escalate_to_case", "error": "not_found"}
+            except Exception as e:  # noqa: BLE001
+                structlog.get_logger().error("escalate_to_case_update_failed", group_id=group_id, error=str(e))
+                return {"source": "escalate_to_case", "error": str(e)}
+
+        if not updated:
+            return {
+                "source": "escalate_to_case",
+                "error": f"Failed to update group {group_id} after {self.MAX_ATTEMPTS} OCC attempts",
+            }
+
+        return {
+            "group_id": group_id,
+            "case": created_case,
+            "status": AggregationGroupStatus.ESCALATED.value,
+        }
 
 class AggregatorPoller:
     """Periodic olarak alert'leri çekip AggregatorService'e işleyen poller."""
