@@ -46,11 +46,12 @@ class ElasticsearchService:
 
         # An empty string may come from .env as if it were provided; normalize it to None.
         ca_certs = self.settings.elasticsearch_ca_certs or None
+        tls_kwargs: dict[str, Any] = {"ca_certs": ca_certs} if ca_certs is not None else {}
 
         return AsyncElasticsearch(
             hosts=[self.settings.elasticsearch_host],
-            ca_certs=ca_certs,
             verify_certs=ca_certs is not None,
+            **tls_kwargs,
             **auth_kwargs,
         )
 
@@ -73,7 +74,7 @@ class ElasticsearchService:
             await self._case_client.close()
             self._case_client = None
 
-    async def health_check(self) -> dict:
+    async def health_check(self) -> dict[str, Any]:
         if not self.client:
             return {"status": "disconnected"}
 
@@ -105,7 +106,7 @@ class ElasticsearchService:
                 hint="ELASTICSEARCH_CASE_USERNAME/PASSWORD not set; case writes may fail with 403",
             )
             self._case_client_fallback_warned = True
-        return self.client
+        return self.client  # type: ignore[return-value]  # may be None before connect(); callers/tests expect fallback identity
 
     # search_alerts() ve get_alert_by_id(): siphai_core/core/interfaces/alert_provider.py
     # içindeki ElasticsearchAlertProvider'da implemente edildi.
@@ -127,7 +128,7 @@ class ElasticsearchService:
         hits = response["hits"]["hits"]
         if not hits:
             return None
-        return hits[0]["_index"]
+        return str(hits[0]["_index"])
 
     async def get_alert_fields(self, alert_id: str) -> dict[str, Any] | None:
         """Bir alert'in ham ES _source verisini döndürür (mapping schemas.py tarafında yapılır)."""

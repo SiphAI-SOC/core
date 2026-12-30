@@ -143,7 +143,7 @@ class ElasticsearchCaseProvider(CaseProvider):
         description: str,
         severity: int,
         alert_ids: list[str] | None = None,
-        author: str = "",  # required; raises ValueError if left empty
+        author: str | None = None,  # required; raises ValueError if missing/empty
     ) -> dict[str, Any]:
         if not author:
             raise ValueError("create_case requires an explicit 'author' — silent attribution is not allowed")

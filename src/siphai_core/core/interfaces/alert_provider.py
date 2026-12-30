@@ -128,6 +128,7 @@ class ElasticsearchAlertProvider(AlertProvider):
             assignee=assignee,
         )
 
+        assert self.es.client is not None
         response = await self.es.client.search(
             index=ALERTS_INDEX,
             query=query,
@@ -145,6 +146,7 @@ class ElasticsearchAlertProvider(AlertProvider):
     async def get_alert_by_id(self, alert_id: str) -> dict[str, Any] | None:
         # index="alerts-*" wildcard olduğu için client.get() kullanılamıyor
         # (get API wildcard desteklemiyor), bu yüzden ids query ile search() kullanılıyor
+        assert self.es.client is not None
         response = await self.es.client.search(
             index=ALERTS_INDEX,
             query={"ids": {"values": [alert_id]}},
