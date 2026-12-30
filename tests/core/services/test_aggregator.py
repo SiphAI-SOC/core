@@ -131,10 +131,30 @@ class TestBuildMatchKey:
         key = aggregator._build_match_key(alert, AggregationStrategy.TIME_WINDOW)
         assert key is None
 
-    def test_correlation_always_none(self, aggregator):
+    def test_correlation_by_host(self, aggregator):
+        alert = {"host.name": "web-01", "user.name": "alice", "source.ip": "10.0.0.1"}
+        assert aggregator._build_match_key(alert, AggregationStrategy.CORRELATION) == "correlation:host:web-01"
+
+    def test_correlation_by_user(self, aggregator):
+        alert = {"user.name": "alice", "source.ip": "10.0.0.1"}
+        assert aggregator._build_match_key(alert, AggregationStrategy.CORRELATION) == "correlation:user:alice"
+
+    def test_correlation_by_source_ip(self, aggregator):
         alert = make_alert()
-        key = aggregator._build_match_key(alert, AggregationStrategy.CORRELATION)
-        assert key is None
+        assert aggregator._build_match_key(alert, AggregationStrategy.CORRELATION) == "correlation:source:10.0.0.1"
+
+    def test_correlation_by_mitre_tactic_flat_and_nested(self, aggregator):
+        flat = {"threat.tactic.name": "Lateral Movement"}
+        nested = {"kibana.alert.rule.threat": [{"tactic": {"name": "Credential Access"}}]}
+        assert aggregator._build_match_key(flat, AggregationStrategy.CORRELATION) == "correlation:tactic:Lateral Movement"
+        assert (
+            aggregator._build_match_key(nested, AggregationStrategy.CORRELATION)
+            == "correlation:tactic:Credential Access"
+        )
+
+    def test_correlation_no_match(self, aggregator):
+        alert = {"unrelated_field": "value"}
+        assert aggregator._build_match_key(alert, AggregationStrategy.CORRELATION) is None
 
 
 # === _group_name tests ===
@@ -163,6 +183,11 @@ class TestGroupName:
         name = aggregator._group_name(AggregationStrategy.TIME_WINDOW, alert)
         assert "Window" in name
         assert "2026" in name
+
+    def test_correlation_name(self, aggregator):
+        alert = {"host.name": "web-01"}
+        name = aggregator._group_name(AggregationStrategy.CORRELATION, alert)
+        assert name == "Correlation: host:web-01"
 
 
 # === _alert_severity tests ===
@@ -225,14 +250,15 @@ class TestCreateGroup:
 
 class TestProcessAlert:
     @pytest.mark.asyncio
-    async def test_creates_three_groups(self, aggregator):
+    async def test_creates_four_groups(self, aggregator):
         alert = make_alert()
         groups = await aggregator.process_alert(alert)
-        assert len(groups) == 3
+        assert len(groups) == 4
         strategies = {g.strategy for g in groups}
         assert AggregationStrategy.DEDUP in strategies
         assert AggregationStrategy.ATTRIBUTE in strategies
         assert AggregationStrategy.TIME_WINDOW in strategies
+        assert AggregationStrategy.CORRELATION in strategies
 
     @pytest.mark.asyncio
     async def test_creates_only_dedup_if_minimal_fields(self, aggregator):
@@ -255,11 +281,12 @@ class TestProcessAlert:
         assert len(groups) == 0
 
     @pytest.mark.asyncio
-    async def test_attribute_only_when_source_ip_present(self, aggregator):
+    async def test_attribute_and_correlation_when_source_ip_present(self, aggregator):
         alert = {"_id": "alert-ip-only", "source.ip": "1.2.3.4"}
         groups = await aggregator.process_alert(alert)
-        assert len(groups) == 1
-        assert groups[0].strategy == AggregationStrategy.ATTRIBUTE
+        assert len(groups) == 2
+        strategies = {g.strategy for g in groups}
+        assert strategies == {AggregationStrategy.ATTRIBUTE, AggregationStrategy.CORRELATION}
 
     @pytest.mark.asyncio
     async def test_groups_have_correct_alert_ids(self, aggregator):
@@ -281,7 +308,7 @@ class TestProcessAlert:
         alert = make_alert()
         with patch.object(aggregator, "_save_group", new_callable=AsyncMock) as mock_save:
             await aggregator.process_alert(alert)
-            assert mock_save.call_count == 3
+            assert mock_save.call_count == 4
 
 
 # === AggregatorPoller tests ===

@@ -129,8 +129,42 @@ class AggregatorService:
                 return None
 
         if strategy == AggregationStrategy.CORRELATION:
+            host = alert.get("host.name") or alert.get("host.hostname") or alert.get("agent.name")
+            if host:
+                return f"correlation:host:{host}"
+            user = alert.get("user.name") or alert.get("user.email")
+            if user:
+                return f"correlation:user:{user}"
+            source_ip = alert.get("source.ip") or alert.get("client.ip")
+            if source_ip:
+                return f"correlation:source:{source_ip}"
+            tactic = self._extract_mitre_tactic(alert)
+            if tactic:
+                return f"correlation:tactic:{tactic}"
             return None
 
+        return None
+
+    @staticmethod
+    def _extract_mitre_tactic(alert: dict[str, Any]) -> str | None:
+        """Extract the first MITRE ATT&CK tactic name from flat or nested alert fields."""
+        raw = alert.get("threat.tactic.name")
+        if isinstance(raw, str) and raw.strip():
+            return raw.strip()
+        if isinstance(raw, list) and raw:
+            first = raw[0]
+            if isinstance(first, str) and first.strip():
+                return first.strip()
+
+        threat_entries = alert.get("kibana.alert.rule.threat")
+        if isinstance(threat_entries, list):
+            for entry in threat_entries:
+                if isinstance(entry, dict):
+                    tactic = entry.get("tactic")
+                    if isinstance(tactic, dict):
+                        name = tactic.get("name")
+                        if isinstance(name, str) and name.strip():
+                            return name.strip()
         return None
 
     def _alert_severity(self, alert: dict[str, Any]) -> AlertSeverity | None:
@@ -152,7 +186,7 @@ class AggregatorService:
         """Stratejinin pencere süresi (saniye). Pencere dışındaki gruplar 'kapalı' sayılır."""
         if strategy == AggregationStrategy.DEDUP:
             return self.config.dedup_window_seconds
-        if strategy == AggregationStrategy.ATTRIBUTE:
+        if strategy in (AggregationStrategy.ATTRIBUTE, AggregationStrategy.CORRELATION):
             return self.config.correlation_window_seconds
         return self.config.time_window_seconds
 
@@ -326,6 +360,7 @@ class AggregatorService:
             AggregationStrategy.DEDUP,
             AggregationStrategy.ATTRIBUTE,
             AggregationStrategy.TIME_WINDOW,
+            AggregationStrategy.CORRELATION,
         ):
             match_key = self._build_match_key(alert, strategy)
             if not match_key:
@@ -367,6 +402,11 @@ class AggregatorService:
                 return f"Window: {dt.strftime('%Y-%m-%d %H:%M')}"
             except (ValueError, AttributeError):
                 return f"Window: {ts}"
+
+        if strategy == AggregationStrategy.CORRELATION:
+            match_key = self._build_match_key(alert, AggregationStrategy.CORRELATION)
+            label = match_key.removeprefix("correlation:") if match_key else "unknown"
+            return f"Correlation: {label}"
 
         return "Unknown Group"
 
