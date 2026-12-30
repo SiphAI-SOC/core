@@ -88,6 +88,54 @@ class ElasticsearchService:
         except Exception as e:  # noqa: BLE001
             return {"status": "error", "error": str(e)}
 
+    async def get_system_health(self) -> dict[str, Any]:
+        """Return read-only cluster health, version, and .alerts-* index statistics."""
+        health = await self.health_check()
+        timestamp = datetime.now(UTC).isoformat()
+
+        version: str | None = None
+        alerts_index_docs = 0
+        alerts_index_size_bytes = 0
+        alerts_last_1h = 0
+
+        if self.client is not None:
+            try:
+                info = await self.client.info()
+                version = info.get("version", {}).get("number")
+            except Exception as e:  # noqa: BLE001
+                structlog.get_logger().warning("get_system_health_info_failed", error=str(e))
+
+            try:
+                stats = await self.client.indices.stats(index=ALERTS_INDEX, metric="docs,store")
+                totals = dict(stats).get("_all", {}).get("total", {})
+                alerts_index_docs = int(totals.get("docs", {}).get("count", 0))
+                alerts_index_size_bytes = int(totals.get("store", {}).get("size_in_bytes", 0))
+            except Exception as e:  # noqa: BLE001
+                structlog.get_logger().warning("get_system_health_stats_failed", error=str(e))
+
+            try:
+                count_resp = await self.client.count(
+                    index=ALERTS_INDEX,
+                    query={"range": {"@timestamp": {"gte": "now-1h"}}},
+                )
+                alerts_last_1h = int(dict(count_resp).get("count", 0))
+            except Exception as e:  # noqa: BLE001
+                structlog.get_logger().warning("get_system_health_count_failed", error=str(e))
+
+        result: dict[str, Any] = {
+            "status": health.get("status", "unknown"),
+            "version": version,
+            "number_of_nodes": health.get("number_of_nodes", 0),
+            "active_shards": health.get("active_shards", 0),
+            "alerts_index_docs": alerts_index_docs,
+            "alerts_index_size_bytes": alerts_index_size_bytes,
+            "alerts_last_1h": alerts_last_1h,
+            "timestamp": timestamp,
+        }
+        if "error" in health:
+            result["error"] = health["error"]
+        return result
+
     @property
     def case_client(self) -> AsyncElasticsearch:
         """Case işlemleri için ayrı client (restricted index yazımı).

@@ -39,6 +39,85 @@ def _valid_domain(value: str) -> bool:
     return len(value) <= 253 and bool(_DOMAIN_RE.fullmatch(value))
 
 
+def _valid_url(value: str) -> bool:
+    return value.startswith(("http://", "https://")) and " " not in value
+
+
+_ALERT_IOC_FIELDS: tuple[tuple[str, str], ...] = (
+    ("ip", "source.ip"),
+    ("ip", "source.address"),
+    ("ip", "destination.ip"),
+    ("ip", "destination.address"),
+    ("ip", "client.ip"),
+    ("ip", "server.ip"),
+    ("domain", "dns.question.name"),
+    ("domain", "destination.domain"),
+    ("url", "url.original"),
+    ("url", "url.full"),
+    ("hash", "file.hash.md5"),
+    ("hash", "file.hash.sha1"),
+    ("hash", "file.hash.sha256"),
+    ("hash", "process.hash.sha256"),
+)
+
+
+def _lookup_ecs_field(data: dict[str, Any], dotted_key: str) -> list[Any]:
+    """Read a dotted ECS field from flat or nested dict representation."""
+    values: list[Any] = []
+    if dotted_key in data:
+        values.append(data[dotted_key])
+
+    cur: Any = data
+    for part in dotted_key.split("."):
+        if isinstance(cur, dict) and part in cur:
+            cur = cur[part]
+        else:
+            cur = None
+            break
+    if cur is not None:
+        values.append(cur)
+
+    flattened: list[Any] = []
+    for val in values:
+        if isinstance(val, list):
+            flattened.extend(val)
+        else:
+            flattened.append(val)
+    return flattened
+
+
+def extract_alert_iocs(alert: dict[str, Any]) -> list[dict[str, str]]:
+    """Extract unique IOCs from common flat or nested ECS alert fields.
+
+    Returns a list of ``{"ioc_type": ..., "ioc_value": ...}`` dicts preserving
+    discovery order. Malformed values are skipped.
+    """
+    validators: dict[str, Callable[[str], bool]] = {
+        "ip": _valid_ip,
+        "domain": _valid_domain,
+        "url": _valid_url,
+        "hash": _valid_hash,
+    }
+    seen: set[tuple[str, str]] = set()
+    iocs: list[dict[str, str]] = []
+
+    for ioc_type, field in _ALERT_IOC_FIELDS:
+        validator = validators[ioc_type]
+        for raw in _lookup_ecs_field(alert, field):
+            if not isinstance(raw, str):
+                continue
+            value = raw.strip()
+            if not value or not validator(value):
+                continue
+            key = (ioc_type, value)
+            if key in seen:
+                continue
+            seen.add(key)
+            iocs.append({"ioc_type": ioc_type, "ioc_value": value})
+
+    return iocs
+
+
 class EnrichmentService:
     """IOC başına dış API'leri çağırıp sonuçları birleştiren servis.
 

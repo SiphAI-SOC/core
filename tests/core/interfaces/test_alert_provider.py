@@ -4,7 +4,11 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from siphai_core.core.config.settings import get_settings
-from siphai_core.core.interfaces.alert_provider import ALERTS_INDEX, ElasticsearchAlertProvider
+from siphai_core.core.interfaces.alert_provider import (
+    ALERTS_INDEX,
+    SUPPRESSIONS_INDEX,
+    ElasticsearchAlertProvider,
+)
 from siphai_core.integrations.elasticsearch.service import ElasticsearchService
 
 
@@ -145,6 +149,147 @@ class TestGetAlertById:
         assert kwargs["index"] == ALERTS_INDEX
         assert kwargs["query"] == {"ids": {"values": ["alert-123"]}}
         assert kwargs["size"] == 1
+
+
+class TestGetAlertStatistics:
+    async def test_returns_aggregated_statistics(self, provider, es_service):
+        es_service.client.search.return_value = {
+            "hits": {"total": {"value": 42}, "hits": []},
+            "aggregations": {
+                "by_rule": {"buckets": [{"key": "SSH Brute Force", "doc_count": 30}]},
+                "by_severity": {"buckets": [{"key": "high", "doc_count": 20}]},
+                "top_source_ips": {"buckets": [{"key": "1.2.3.4", "doc_count": 15}]},
+                "repeated_hosts": {"buckets": [{"key": "web-01", "doc_count": 10}]},
+                "repeated_users": {"buckets": [{"key": "root", "doc_count": 5}]},
+            },
+        }
+
+        result = await provider.get_alert_statistics(time_range="7d")
+
+        assert result == {
+            "time_range": "7d",
+            "total": 42,
+            "by_rule": [{"key": "SSH Brute Force", "doc_count": 30}],
+            "by_severity": [{"key": "high", "doc_count": 20}],
+            "top_source_ips": [{"key": "1.2.3.4", "doc_count": 15}],
+            "repeated_hosts": [{"key": "web-01", "doc_count": 10}],
+            "repeated_users": [{"key": "root", "doc_count": 5}],
+        }
+        _, kwargs = es_service.client.search.call_args
+        assert kwargs["index"] == ALERTS_INDEX
+        assert kwargs["query"] == {"range": {"@timestamp": {"gte": "now-7d", "lte": "now"}}}
+        assert kwargs["size"] == 0
+        assert kwargs["aggs"]["repeated_hosts"]["terms"]["min_doc_count"] == 2
+        assert kwargs["aggs"]["repeated_users"]["terms"]["min_doc_count"] == 2
+
+    async def test_returns_error_dict_when_disconnected(self, provider, es_service):
+        es_service.client = None
+
+        result = await provider.get_alert_statistics()
+
+        assert result == {"source": "alert_statistics", "error": "Elasticsearch client is not connected"}
+
+    async def test_returns_error_dict_on_es_failure(self, provider, es_service):
+        es_service.client.search.side_effect = RuntimeError("es down")
+
+        result = await provider.get_alert_statistics()
+
+        assert result == {"source": "alert_statistics", "error": "es down"}
+
+
+class TestBulkUpdateAlertStatus:
+    async def test_updates_with_partial_failure(self, provider, es_service):
+        es_service.update_alert_status = AsyncMock(side_effect=[True, False, RuntimeError("boom")])
+
+        result = await provider.bulk_update_alert_status(
+            ["a1", "a2", "a3"],
+            status="resolved",
+            comment="batch triage",
+        )
+
+        assert result == {
+            "status": "closed",
+            "updated": ["a1"],
+            "failed": ["a2", "a3"],
+            "total": 3,
+        }
+        assert es_service.update_alert_status.await_count == 3
+        es_service.update_alert_status.assert_any_await("a1", "closed", "batch triage")
+
+    async def test_invalid_status_returns_error_dict(self, provider, es_service):
+        es_service.update_alert_status = AsyncMock()
+
+        result = await provider.bulk_update_alert_status(["a1", "a2"], status="bogus")
+
+        assert result == {
+            "source": "bulk_update_alert_status",
+            "error": "Invalid alert status: bogus",
+            "updated": [],
+            "failed": ["a1", "a2"],
+        }
+        es_service.update_alert_status.assert_not_awaited()
+
+
+class TestSuppressAlert:
+    async def test_suppress_alert_matching_alert_id_tags_alert(self, provider, es_service):
+        es_service.case_client = MagicMock()
+        es_service.case_client.index = AsyncMock()
+        es_service.client.search.return_value = make_search_response(
+            [{"_id": "alert-7", "_source": {"kibana.alert.severity": "low"}}],
+            1,
+        )
+        es_service.add_alert_tags = AsyncMock(return_value=True)
+
+        result = await provider.suppress_alert(
+            alert_id_or_rule="alert-7",
+            duration_minutes=60,
+            reason="scheduled maintenance",
+            author="analyst-1",
+        )
+
+        assert result["target"] == "alert-7"
+        assert result["duration_minutes"] == 60
+        assert result["reason"] == "scheduled maintenance"
+        assert result["author"] == "analyst-1"
+        assert result["status"] == "active"
+        assert result["tagged_alert"] is True
+        idx_kwargs = es_service.case_client.index.call_args.kwargs
+        assert idx_kwargs["index"] == SUPPRESSIONS_INDEX
+        assert idx_kwargs["document"]["target"] == "alert-7"
+        assert idx_kwargs["document"]["status"] == "active"
+        es_service.add_alert_tags.assert_awaited_once_with(
+            "alert-7",
+            [f"suppressed:until:{result['expires_at']}"],
+        )
+
+    async def test_suppress_alert_rule_name_does_not_tag(self, provider, es_service):
+        es_service.case_client = MagicMock()
+        es_service.case_client.index = AsyncMock()
+        es_service.client.search.return_value = make_search_response([], 0)
+        es_service.add_alert_tags = AsyncMock()
+
+        result = await provider.suppress_alert(
+            alert_id_or_rule="rule-ssh-bruteforce",
+            duration_minutes=120,
+            reason="known scanner",
+            author="analyst-2",
+        )
+
+        assert result["status"] == "active"
+        assert result["tagged_alert"] is False
+        es_service.add_alert_tags.assert_not_awaited()
+
+    async def test_suppress_alert_rejects_non_positive_duration(self, provider):
+        result = await provider.suppress_alert("alert-1", 0, "bad", "analyst-1")
+        assert result == {"source": "suppress_alert", "error": "duration_minutes must be positive"}
+
+    async def test_suppress_alert_returns_error_on_es_failure(self, provider, es_service):
+        es_service.case_client = MagicMock()
+        es_service.case_client.index = AsyncMock(side_effect=RuntimeError("forbidden"))
+
+        result = await provider.suppress_alert("alert-1", 30, "test", "analyst-1")
+
+        assert result == {"source": "suppress_alert", "error": "forbidden"}
 
 
 @pytest.fixture
