@@ -1,5 +1,7 @@
 from abc import ABC, abstractmethod
+from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import uuid4
 
 import structlog
 
@@ -10,6 +12,7 @@ from siphai_core.integrations.elasticsearch.service import ElasticsearchService
 # Kibana'nın rule tipi bağımsız (security, observability threshold, vb.) tüm
 # alert'leri yazdığı sistem index deseni. Başındaki nokta önemli, "alerts-*" değil.
 ALERTS_INDEX = ".alerts-*"
+SUPPRESSIONS_INDEX = "siphai-alert-suppressions"
 
 
 class AlertProvider(ABC):
@@ -55,6 +58,27 @@ class AlertProvider(ABC):
     @abstractmethod
     async def get_alert_statistics(self, time_range: str = "24h") -> dict[str, Any]:
         """Return aggregated alert statistics for the given time range."""
+        ...
+
+    @abstractmethod
+    async def bulk_update_alert_status(
+        self,
+        alert_ids: list[str],
+        status: str,
+        comment: str | None = None,
+    ) -> dict[str, Any]:
+        """Update status for multiple alerts, tracking succeeded and failed IDs."""
+        ...
+
+    @abstractmethod
+    async def suppress_alert(
+        self,
+        alert_id_or_rule: str,
+        duration_minutes: int,
+        reason: str,
+        author: str,
+    ) -> dict[str, Any]:
+        """Record a timed suppression document without modifying detection rules."""
         ...
 
 
@@ -230,4 +254,107 @@ class ElasticsearchAlertProvider(AlertProvider):
             "top_source_ips": _buckets("top_source_ips"),
             "repeated_hosts": _buckets("repeated_hosts"),
             "repeated_users": _buckets("repeated_users"),
+        }
+
+    async def bulk_update_alert_status(
+        self,
+        alert_ids: list[str],
+        status: str,
+        comment: str | None = None,
+    ) -> dict[str, Any]:
+        canonical_status = normalize_alert_status(status)
+        if canonical_status is None:
+            return {
+                "source": "bulk_update_alert_status",
+                "error": f"Invalid alert status: {status}",
+                "updated": [],
+                "failed": list(alert_ids),
+            }
+
+        updated: list[str] = []
+        failed: list[str] = []
+        for alert_id in alert_ids:
+            try:
+                ok = await self.update_alert_status(alert_id, canonical_status, comment)
+            except Exception as e:  # noqa: BLE001
+                structlog.get_logger().error(
+                    "bulk_update_alert_status_item_failed",
+                    alert_id=alert_id,
+                    status=canonical_status,
+                    error=str(e),
+                )
+                ok = False
+            if ok:
+                updated.append(alert_id)
+            else:
+                failed.append(alert_id)
+
+        return {
+            "status": canonical_status,
+            "updated": updated,
+            "failed": failed,
+            "total": len(alert_ids),
+        }
+
+    async def suppress_alert(
+        self,
+        alert_id_or_rule: str,
+        duration_minutes: int,
+        reason: str,
+        author: str,
+    ) -> dict[str, Any]:
+        if duration_minutes <= 0:
+            return {"source": "suppress_alert", "error": "duration_minutes must be positive"}
+
+        if self.es.client is None:
+            return {"source": "suppress_alert", "error": "Elasticsearch client is not connected"}
+
+        now = datetime.now(UTC)
+        expires_at = (now + timedelta(minutes=duration_minutes)).isoformat()
+        suppression_id = str(uuid4())
+        doc: dict[str, Any] = {
+            "created_at": now.isoformat(),
+            "expires_at": expires_at,
+            "duration_minutes": duration_minutes,
+            "target": alert_id_or_rule,
+            "reason": reason,
+            "author": author,
+            "status": "active",
+        }
+
+        try:
+            client = self.es.case_client
+            await client.index(
+                index=SUPPRESSIONS_INDEX,
+                id=suppression_id,
+                document=doc,
+                refresh="wait_for",
+            )
+        except Exception as e:  # noqa: BLE001
+            structlog.get_logger().error(
+                "suppress_alert_index_failed",
+                target=alert_id_or_rule,
+                error=str(e),
+            )
+            return {"source": "suppress_alert", "error": str(e)}
+
+        tagged_alert = False
+        try:
+            matched_alert = await self.get_alert_by_id(alert_id_or_rule)
+            if matched_alert is not None:
+                tagged_alert = await self.add_alert_tags(
+                    alert_id_or_rule,
+                    [f"suppressed:until:{expires_at}"],
+                )
+        except Exception as e:  # noqa: BLE001
+            structlog.get_logger().warning(
+                "suppress_alert_tag_failed",
+                target=alert_id_or_rule,
+                error=str(e),
+            )
+
+        return {
+            "suppression_id": suppression_id,
+            **doc,
+            "tagged_alert": tagged_alert,
         }
