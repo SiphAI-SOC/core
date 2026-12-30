@@ -1,8 +1,9 @@
 """Centralized structlog logging configuration."""
 
 import logging
+import sys
 from collections.abc import MutableMapping
-from typing import Any
+from typing import Any, TextIO
 
 import structlog
 
@@ -61,7 +62,21 @@ def _renderer(settings: Settings) -> structlog.types.Processor:
     return structlog.processors.JSONRenderer()
 
 
-def setup_logging(settings: Settings) -> None:
+def _resolve_stream(settings: Settings, stream: TextIO | None) -> TextIO:
+    """Resolve output stream; defaults to stderr so stdout stays clean for MCP stdio."""
+    if stream is not None:
+        return stream
+    stream_name = settings.log_stream.strip().lower()
+    if stream_name == "stderr":
+        return sys.stderr
+    if stream_name == "stdout":
+        return sys.stdout
+    raise ValueError(
+        f"invalid log_stream: {settings.log_stream!r} (expected 'stderr' | 'stdout')"
+    )
+
+
+def setup_logging(settings: Settings, stream: TextIO | None = None) -> None:
     """Configure structlog globally; call once at startup, before any logging."""
     # Normalize case + reject invalid levels loudly. `logging.getLevelName`
     # would return a "Level X" string for an unknown name, which silently breaks
@@ -73,10 +88,10 @@ def setup_logging(settings: Settings) -> None:
             f"invalid log_level: {settings.log_level!r} "
             "(expected DEBUG/INFO/WARNING/ERROR/CRITICAL)"
         )
+    target_stream = _resolve_stream(settings, stream)
     structlog.configure(
         processors=[*_base_processors(), _censor_sensitive, _renderer(settings)],
         wrapper_class=structlog.make_filtering_bound_logger(level_map[level_name]),
-        # Default logger factory (PrintLoggerFactory) writes one line per record
-        # to stdout, producing JSON Lines.
+        logger_factory=structlog.PrintLoggerFactory(file=target_stream),
         cache_logger_on_first_use=True,
     )

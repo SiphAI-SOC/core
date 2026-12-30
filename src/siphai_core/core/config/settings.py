@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     # structlog renderer: "json" | "console" | None (None -> based on debug; see SiphAI-SOC/docs design/software/logging.md)
     log_format: str | None = None
+    # structlog output stream: "stderr" | "stdout" (default stderr so MCP stdio transport is never polluted)
+    log_stream: str = "stderr"
     elasticsearch_host: str = "http://localhost:9200"
     elasticsearch_username: str = "elastic"
     elasticsearch_password: str = "changeme"
